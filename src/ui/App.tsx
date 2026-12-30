@@ -51,7 +51,8 @@ export function App() {
     const r = room.current; r?.leave();
     // Whoever leaves and comes back is a guest: by then someone else is the host.
     if (r && !r.final && r.view().people.length > 1) rememberHall(r.code, false); else if (r) forgetHall();
-    room.current = null; show(null);
+    // Without a match there is nothing for show() to change, so the page has to be drawn again on purpose.
+    room.current = null; show(null); draw((n) => n + 1);
   };
   useEffect(() => {
     const gone = (e: PageTransitionEvent) => { if (!e.persisted) room.current?.away(); }, back = () => { if (!document.hidden) room.current?.wake(); };
