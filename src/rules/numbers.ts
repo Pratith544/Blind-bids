@@ -1,0 +1,39 @@
+/** Every number worth tuning, in one place. Times are in seconds and money is in crore. */
+export const RULES = {
+  seats: 7,
+  lots: 10,
+  purse: 500,
+  /** The first bid on a lot, and how much each tap adds. */
+  opening: 20,
+  raise: 10,
+  /** How much a price may move from one match to the next, up or down. */
+  wobble: 0.15,
+  /** How often a clue belongs to the real thing and not to its twin. */
+  honest: 0.7,
+  bribes: [20, 30, 40],
+  time: { intro: 3.2, roll: 3.6, clue: 9, sold: 3.4, goggles: 5.4 },
+  /** Going once, going twice, sold. `slow` is one count, and after `patience` seconds of bidding it becomes `quick`. */
+  hammer: { slow: 2, quick: 1.1, patience: 24, nobody: 7 },
+  /** Lots after which the porter trips and a pair of goggles flies across the hall. */
+  trips: [2, 5],
+  /** When the goggles can be grabbed, from the moment that part starts. */
+  grab: { from: 0.9, to: 4.6 },
+  /** How long goggles work. */
+  look: 3,
+  duck: { lasts: 1, rest: 4 },
+  bowl: { tomato: 2, egg: 2, pepper: 1, cake: 1 },
+  /** The bowl is filled up once, after this lot. */
+  refill: 5,
+  /** Flight time of each food, and what a hit does. Every hit makes you cough. */
+  food: {
+    tomato: { flight: 0.95, cough: 2, splat: 'half' },
+    egg: { flight: 0.95, cough: 2, splat: 'egg' },
+    pepper: { flight: 1.0, cough: 4, splat: 'dust' },
+    cake: { flight: 1.5, cough: 2, splat: 'full' },
+  },
+  dizzy: 3,
+  /** What Mr Gavelwala charges for hitting him. */
+  fine: 10,
+} as const;
+export type Food = keyof typeof RULES.food;
+export const FOODS = Object.keys(RULES.food) as Food[];

@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Blind Bids</title>
+    <meta name="claude:search" content="A silly first-person auction game in a 3D hall. Seven bidders at their own tables fight over lumps hidden under a cloth. You look around from your chair, bid with a paddle, bribe the auctioneer for tips, grab X-ray goggles and throw tomatoes, eggs, pepper and cake so that the leader drops their bid. At the end you tap a player to see what they really bought. Works on phones and computers. Also called an auction party game or a blind auction game." />
+    <meta name="description" content="A silly auction in 3D. Bid on lumps under a cloth, bribe the auctioneer and throw tomatoes at whoever is winning." />
+    <meta property="og:title" content="Blind Bids" />
+    <meta property="og:description" content="Bid on it. Find out later that it is a goat." />
+    <meta property="og:type" content="website" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M14 20h4v10h-4z' fill='%238a5a2b'/%3E%3Ccircle cx='16' cy='13' r='11.500' fill='%23c9241b' stroke='%23170b3b' stroke-width='2'/%3E%3Ccircle cx='16' cy='13' r='8' fill='none' stroke='%23fff' stroke-width='1.800'/%3E%3Cpath d='M12.500 10.500q0-3 3.500-3t3.500 2.700q0 2-3.500 3.800v1.200M16 18v.2' fill='none' stroke='%23fff' stroke-width='2.300' stroke-linecap='round'/%3E%3C/svg%3E" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  </head>
+  <body>
+    <div id="root">
+      <!-- What people see until the game has started. If it never does, this says what to do. -->
+      <style>.starting { font: 18px/1.5 sans-serif; color: #fff; max-width: 460px; margin: 30vh auto 0; padding: 0 24px; } .starting p + p { animation: late 0s 7s forwards; visibility: hidden; } @keyframes late { to { visibility: visible; } }</style>
+      <div class="starting">
+        <p><b>Blind Bids</b><br />Opening the hall…</p>
+        <p>Still nothing? Your browser may be too old. Update it, or open this page in the newest Chrome, Edge, Firefox or Safari.</p>
+      </div>
+    </div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
