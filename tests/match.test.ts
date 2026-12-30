@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { BOTS, YOU, type Bidder } from '../src/rules/cast';
+import { cleanMe, LOOKS, seatAll, type Bidder } from '../src/rules/cast';
 import { HOST, Match, type News } from '../src/rules/match';
 import { RULES } from '../src/rules/numbers';
 import { PAIRS } from '../src/rules/things';
 
-const you: Bidder = { id: 'you', ...YOU, style: { nerve: 0, temper: 0, bribes: 0 } };
-const table = (youAreBot = false) => [{ who: you, bot: youAreBot }, ...BOTS.map((who) => ({ who, bot: true }))];
+const you: Bidder = { id: 'you', name: 'You', sign: 'POOR CHOICES', colour: '#d62f27', style: { nerve: 0, temper: 0, bribes: 0 } };
+const table = () => seatAll([cleanMe({ name: 'You' })], RULES.seats);
 const DT = 1 / 30;
 function until(match: Match, done: (m: Match) => boolean, most = 60 * 30 * 20) { for (let i = 0; i < most && !done(match); i++) match.step(DT); expect(done(match)).toBe(true); }
 function play(seed: number, each?: (m: Match) => void) { const m = new Match(seed, table()); for (let i = 0; i < 60 * 30 * 20 && m.phase !== 'end'; i++) { m.step(DT); each?.(m); } expect(m.phase).toBe('end'); return m; }
@@ -40,24 +40,46 @@ describe('secrets', () => {
       m.clear();
     });
   });
-  it('keeps a whisper for the one who paid', () => {
-    const m = new Match(3, table()); until(m, (x) => x.phase === 'clue'); expect(m.offer(0, 30)).toBe(true); expect(m.offer(0, 40)).toBe(false);
-    until(m, (x) => x.phase === 'bid');
-    expect(m.news(0).some((n) => n.what === 'whisper')).toBe(true);
-    expect(m.news(1).some((n) => n.what === 'whisper' && n.only === 0)).toBe(false);
-    expect(m.seen(1).whisper).toBeNull();
+});
+
+describe('slipping him money', () => {
+  const quiet = [0, 1, 2, 3].map((i) => ({ who: { ...you, id: `p${i}` }, bot: false }));
+  /** A match that has come to a lot in which he asks, with the number of lots before it. */
+  const asked = (seed: number) => { const m = new Match(seed, quiet); until(m, (x) => x.seen(0).asking); return m; };
+  it('happens in some lots only, and not always in the same ones', () => {
+    const all = new Set<string>();
+    for (let seed = 1; seed <= 30; seed++) { const lots = new Set<number>(); play(seed, (m) => { if (m.seen(0).asking) lots.add(m.lot); }); expect(lots.size).toBeGreaterThanOrEqual(RULES.asks.least); expect(lots.size).toBeLessThanOrEqual(RULES.asks.most); all.add([...lots].join()); }
+    expect(all.size).toBeGreaterThan(15);
   });
-  it('tells the truth to the highest bribe and a lie to the others', () => {
-    const quiet = [0, 1, 2].map((i) => ({ who: { ...you, id: `p${i}` }, bot: false }));
+  it('takes only the highest offer, and tells only that person the truth', () => {
     for (let seed = 1; seed < 30; seed++) {
-      const m = new Match(seed, quiet); until(m, (x) => x.phase === 'clue'); m.offer(0, 20); m.offer(1, 40);
-      until(m, (x) => x.phase === 'bid'); const low = m.seen(0).whisper!, top = m.seen(1).whisper!;
-      expect(low.high).toBe(!top.high); expect(m.seen(2).whisper).toBeNull();
-      m.bid(2); until(m, (x) => x.phase === 'end');
-      const lot = m.seen(0).results!.find((r) => r.seat === 2)!.bought[0], pair = PAIRS.find((p) => p.shape === lot.shape)!;
-      expect(lot.thing.id === pair.good.id).toBe(top.high);
+      const m = asked(seed); expect(m.offer(0, 21)).toBe(true); expect(m.offer(1, 47)).toBe(true); expect(m.offer(2, 46)).toBe(true); expect(m.offer(1, 90)).toBe(false);
+      until(m, (x) => x.phase === 'bid');
+      expect(m.seen(0).seats.map((s) => s.purse)).toEqual([500, 453, 500, 500]);
+      expect(m.seen(0).whisper).toBe('more'); expect(m.seen(2).whisper).toBe('more'); expect(m.seen(3).whisper).toBeNull();
+      const told = m.seen(1).whisper; if (told === null || told === 'more') throw new Error('The highest offer heard nothing.'); expect(told.paid).toBe(47);
+      expect(m.news(0).filter((n) => n.what === 'whisper')).toEqual([{ what: 'whisper', only: 0, told: null }]);
+      const lot = m.lot; m.bid(3); until(m, (x) => x.phase === 'end');
+      const got = m.seen(0).results!.find((r) => r.seat === 3)!.bought.find((b) => b.lot === lot)!, pair = PAIRS.find((p) => p.shape === got.shape)!;
+      expect(got.thing.id === pair.good.id).toBe(told.high);
     }
   });
+  it('does not say who offered how much', () => { const m = asked(4); m.offer(0, 33); expect(JSON.stringify([m.seen(1), m.news(1)])).not.toContain('33'); });
+  it('refuses strange amounts', () => { const m = asked(2); for (const n of [-5, 1, 2.5, 501, NaN, Infinity]) expect(m.offer(0, n)).toBe(false); expect(m.offer(0, 500)).toBe(true); });
+  it('goes to the first of two equal offers', () => { const m = asked(6); m.offer(2, 40); m.offer(1, 40); until(m, (x) => x.phase === 'bid'); expect(m.seen(2).whisper).not.toBe('more'); expect(m.seen(1).whisper).toBe('more'); });
+  it('waits for nobody once everyone has decided', () => { const m = asked(8); for (let i = 0; i < 4; i++) m.offer(i, 0); for (let i = 0; i < 60; i++) m.step(DT); expect(m.phase).toBe('bid'); expect(m.seen(0).whisper).toBeNull(); });
+});
+
+describe('friends', () => {
+  it('get a body and a name of their own', () => {
+    for (let n = 1; n <= 7; n++) for (const look of LOOKS) { const all = seatAll([...Array(n)].map(() => cleanMe({ name: 'Sam', look })), 7); expect(all).toHaveLength(7); expect(new Set(all.map((a) => a.who.id)).size).toBe(7); expect(new Set(all.map((a) => a.who.name)).size).toBe(7); expect(all.filter((a) => !a.bot)).toHaveLength(n); }
+  });
+  it('leave a bot behind, and get their own things back', () => {
+    const m = new Match(3, seatAll([cleanMe({ name: 'A' }), cleanMe({ name: 'B' })], 7).map((c, i) => ({ ...c, person: ['a', 'b'][i] ?? '' })));
+    until(m, (x) => x.phase === 'bid'); m.leave(1); expect(m.seen(0).seats[1]).toMatchObject({ name: 'B', bot: true });
+    expect(m.enter('c', cleanMe({ name: 'C' }))).toBe(2); expect(m.enter('b', cleanMe({ name: 'B' }))).toBe(1); expect(m.seen(1).seats[1]).toMatchObject({ name: 'B', bot: false });
+  });
+  it('never pay more than the price they saw', () => { const m = new Match(5, table()); until(m, (x) => x.phase === 'bid' && x.leader !== null && x.leader !== 0); const seen = m.seen(0).next; m.clear(); expect(m.bid(0, seen - 10)).toBe(false); expect(m.news(0)).toContainEqual({ what: 'late', only: 0 }); expect(m.news(1).some((n) => n.what === 'late')).toBe(false); expect(m.bid(0, seen)).toBe(true); });
 });
 
 describe('food', () => {

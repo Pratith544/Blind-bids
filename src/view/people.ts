@@ -19,6 +19,7 @@ export const STYLES: Record<string, Partial<Style>> = {
   steve: { skin: '#eab893', hair: '#3a2418', coat: '#33415c', shirt: '#cfe3ff', tie: '#8fd14f', cut: 'quiff', iris: '#3a6ea5' },
   host: { skin: '#b9774a', hair: '#1b1512', coat: '#14131f', lapel: '#2c2a40', bow: true, cut: 'part', tache: 'big', monocle: true },
 };
+export const bodyOf = (look: string): Style => ({ ...PLAIN_STYLE, ...STYLES[look] });
 export type Mouth = 'smile' | 'laugh' | 'open' | 'worry' | 'grit';
 export type Eyes = 'plain' | 'wide' | 'shut';
 export type Pose = 'rest' | 'up' | 'cheer' | 'throw' | 'chin' | 'face' | 'point' | 'gavel' | 'beg' | 'cross';
@@ -209,7 +210,7 @@ export class Person {
   private mood = Math.random() * 9;
 
   constructor(name: string) {
-    this.style = { ...PLAIN_STYLE, ...STYLES[name] };
+    this.style = bodyOf(name);
     this.group.add(melt(torso(this.style)), this.head);
     this.head.position.set(0, 1.205, 0.012); this.head.scale.setScalar(1.22); this.head.add(melt(skull(this.style)));
     this.mouth('smile'); this.eyes('plain'); this.right('rest'); this.left('rest');

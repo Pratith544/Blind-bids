@@ -10,8 +10,13 @@ export const RULES = {
   wobble: 0.15,
   /** How often a clue belongs to the real thing and not to its twin. */
   honest: 0.7,
-  bribes: [20, 30, 40],
-  time: { intro: 3.2, roll: 3.6, clue: 9, sold: 3.4, goggles: 5.4 },
+  /**
+   * Mr Gavelwala asks for a bribe in some lots only, and nobody knows which. Everyone may offer any amount, once, in secret.
+   * He takes only the highest offer and tells that person the truth. The others keep their money and hear nothing useful.
+   */
+  asks: { least: 3, most: 5 },
+  bribe: 5,
+  time: { intro: 3.2, roll: 3.6, clue: 5, ask: 14, sold: 3.4, goggles: 5.4 },
   /** Going once, going twice, sold. `slow` is one count, and after `patience` seconds of bidding it becomes `quick`. */
   hammer: { slow: 2, quick: 1.1, patience: 24, nobody: 7 },
   /** Lots after which the porter trips and a pair of goggles flies across the hall. */

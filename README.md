@@ -1,8 +1,8 @@
 # Blind Bids
 
-A silly auction in 3D. Seven bidders sit at their own tables and fight over things hidden under a cloth. Bribe the auctioneer, grab the X-ray goggles, and throw tomatoes at whoever is leading. TypeScript, React and Three.js.
+A silly auction in 3D. Seven bidders sit at their own tables and fight over things hidden under a cloth. Slip the auctioneer some money, grab the X-ray goggles, and throw tomatoes at whoever is leading. TypeScript, React and Three.js.
 
-For now you play against six bots. Playing with friends comes next.
+Play against six bots, or open a hall and send friends the link. Up to seven people can play, and bots take the empty tables.
 
 ## Run it
 
@@ -12,6 +12,7 @@ You need Node.js 22 or newer.
     npm run dev        # play while you change things
     npm test           # check the rules, and that no secret gets out
     npm run build      # makes one file, dist/index.html, that you can open directly
+    npm run relay      # run this next to `npm run dev` to try playing with friends
     npm run balance    # plays thousands of matches with bots and says who wins
 
 ## Where things are
@@ -21,7 +22,9 @@ You need Node.js 22 or newer.
 | `src/rules` | The match itself, with no graphics. `numbers.ts` holds every number, `things.ts` the 24 things and their clues, `cast.ts` the bots, `match.ts` what happens. |
 | `src/view` | Everything 3D. `people.ts` builds people, `models.ts` the things, `hall.ts` the room, `view.ts` moves it all. |
 | `src/ui` | The React screens: start, buttons during the match, leaderboard. |
-| `src/play` | Sounds, and your name and table sign. |
+| `src/play` | `game.ts` runs a match here (`Local`) or follows one on a friend's computer (`Remote`). Also sounds, and who you are. |
+| `src/net` | Halls and codes (`room.ts`) and the messages (`wire.ts`). |
+| `api/ws.js` | The relay. It runs on Vercel. |
 | `scripts` | `drapes.js` drops the cloth over each shape. `balance.ts` plays the test matches. |
 
 ## How secrets stay secret
@@ -31,11 +34,29 @@ You need Node.js 22 or newer.
 - `seen(seat)`: what that player may know right now
 - `news(seat)`: what just happened, without other players' secrets
 
-When friends can join, only the host will have a `Match`, and everyone else will receive these two. A test plays whole matches and fails if the name of a thing gets out before the end.
+With friends, only the host has a `Match`, and everyone else receives these two for their own seat. Tests play whole matches, also through the relay, and fail if the name of a thing gets out before the end or if one player hears another's whisper.
+
+The host's own browser does know everything, so a host who opens the browser's tools could cheat. Among friends that is fine.
+
+## How playing with friends works
+
+One player opens a hall and is its host. The match runs in the host's browser. Guests send what they want to do, such as a bid at the price they saw, and get back what they may know about seven times a second, or at once when something happens.
+
+There are two routes, tried at the same time: a direct connection between the browsers, introduced by the free public PeerJS server, and the relay in `api/ws.js`, which works on every network. `vercel.json` places the relay in Mumbai.
+
+- If a guest leaves, a bot plays on for them. Coming back with the same link gives them their own table again.
+- If the host leaves, that auction ends and the next person becomes the host of the hall.
+- Raise `WIRE` in `src/net/wire.ts` when the messages or the rules change.
+
+This needs the game's own website. A copy opened as a file, or inside another page, plays against bots only.
+
+## Mr Gavelwala's side business
+
+In three to five random lots he asks for money. Everyone may offer any amount once, in secret, or close the card. He takes only the highest offer and tells that person roughly what the lump is worth. The others keep their money and hear: "Next time give me more money, and I will tell you."
 
 ## Easy things to change
 
-- Prices, times, bribes, how often clues are right, how long a cough lasts: `src/rules/numbers.ts`. Run `npm run balance` afterwards.
+- Prices, times, how often he asks for money, how often clues are right, how long a cough lasts: `src/rules/numbers.ts`. Run `npm run balance` afterwards.
 - Names of things, what they are worth and their clues: `src/rules/things.ts`
 - Bot names, table signs, how brave and how angry they are: `src/rules/cast.ts`
 - What people look like: `STYLES` in `src/view/people.ts`
@@ -51,5 +72,5 @@ Things come in pairs, one good and one bad, with almost the same outline.
 
 ## Controls
 
-Drag to look around. On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles.
+Drag to look around. On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles, Escape closes the money card.
 On a slow device the game draws fewer dots and then turns off shadows by itself.

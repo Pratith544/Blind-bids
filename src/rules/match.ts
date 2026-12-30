@@ -1,4 +1,4 @@
-import type { Bidder } from './cast';
+import type { Bidder, Me } from './cast';
 import { Chance } from './chance';
 import { FOODS, RULES, type Food } from './numbers';
 import { PAIRS, type Pair, type Thing } from './things';
@@ -15,7 +15,12 @@ export type News =
   | { what: 'count'; count: number }
   | { what: 'sold'; seat: number | null; price: number }
   | { what: 'bribe'; seat: number }
-  | { what: 'whisper'; only: number; high: boolean; about: number }
+  /** Without `told`, he only says that you should have paid more. */
+  | { what: 'whisper'; only: number; told: Told | null }
+  /** Someone else was quicker, so your bid at that price did not count. */
+  | { what: 'late'; only: number }
+  /** A bot takes a place, or a person takes it back. */
+  | { what: 'swap'; seat: number; name: string; bot: boolean }
   | { what: 'throw'; from: number; to: number | null; food: Food; flight: number; key: number }
   | { what: 'hit'; from: number; to: number; food: Food; lost: boolean; key: number }
   | { what: 'dodge'; from: number; to: number; food: Food; key: number }
@@ -25,22 +30,28 @@ export type News =
   | { what: 'look'; seat: number }
   | { what: 'refill' };
 
+/** The truth about a lot, for the one whose money he took. */
+export type Told = { high: boolean; about: number; paid: number };
+
 type Seat = {
   who: Bidder; bot: boolean; purse: number; bought: Bought[]; bowl: Record<Food, number>;
   cough: number; dizzy: number; duck: number; rest: number; goggles: number; looking: number; knocked: boolean;
-  bribe: number; clue: string; whisper: { high: boolean; about: number } | null;
+  /** What they offered him for this lot: nothing yet, 0 for no thanks, or an amount. */
+  offer: number | null; clue: string; whisper: Told | 'more' | null;
   /** Only for bots: the most they will pay, and how long until they do something. */
-  limit: number; wait: number; belief: number; tail: boolean;
+  limit: number; wait: number; belief: number; tail: boolean; offerAt: number;
+  /** Which person sits here, so that they get their own place back. */
+  person: string;
 };
-type Lot = { pair: Pair; good: boolean; thing: Thing; worth: number; twin: number };
+type Lot = { pair: Pair; good: boolean; thing: Thing; worth: number };
 type Flying = { from: number; to: number | null; food: Food; left: number; key: number };
 
 /** What one player is allowed to know. The screen is drawn from this and from nothing else. */
 export type Seen = {
   me: number; phase: Phase; left: number; lot: number; lots: number; shape: string;
   price: number; next: number; leader: number | null; count: number;
-  seats: { name: string; sign: string; colour: string; bot: boolean; purse: number; coughing: boolean; ducking: boolean; looking: boolean; goggles: boolean; items: number }[];
-  clue: string; bribe: number; whisper: { high: boolean; about: number } | null;
+  seats: { name: string; sign: string; colour: string; look: string; bot: boolean; purse: number; coughing: boolean; ducking: boolean; looking: boolean; goggles: boolean; items: number }[];
+  clue: string; asking: boolean; offer: number | null; whisper: Told | 'more' | null;
   bowl: Record<Food, number>; cough: number; dizzy: number; rest: number; goggles: number; looking: number; ducking: boolean; knocked: boolean;
   canBid: boolean; canThrow: boolean; canDuck: boolean; canLook: boolean; flying: boolean;
   /** Only while your goggles are working. */
@@ -73,27 +84,34 @@ export class Match {
   private grabs: { seat: number; at: number }[] = [];
   private taken = false;
   private paidBribes: number[];
+  /** The lots in which Mr Gavelwala asks for money. */
+  private asks: Set<number>;
+  /** Offers for this lot in the order they came. If two are the same, the first one wins. */
+  private offers: { seat: number; amount: number }[] = [];
   private chance: Chance;
 
-  constructor(seed: number, people: { who: Bidder; bot: boolean }[]) {
+  constructor(seed: number, people: { who: Bidder; bot: boolean; person?: string }[]) {
     const chance = this.chance = new Chance(seed);
-    this.seats = people.map(({ who, bot }) => ({
+    this.seats = people.map(({ who, bot, person = '' }) => ({
       who, bot, purse: RULES.purse, bought: [], bowl: fresh(), cough: 0, dizzy: 0, duck: 0, rest: 0, goggles: 0, looking: 0, knocked: false,
-      bribe: 0, clue: '', whisper: null, limit: 0, wait: 0, belief: 0.5, tail: false,
+      offer: null, clue: '', whisper: null, limit: 0, wait: 0, belief: 0.5, tail: false, offerAt: 0, person,
     }));
     this.paidBribes = people.map(() => 0);
+    this.asks = new Set(chance.shuffle([...Array(RULES.lots)].map((_, i) => i + 1)).slice(0, Math.floor(chance.between(RULES.asks.least, RULES.asks.most + 1))));
     this.lots = chance.shuffle(PAIRS).slice(0, RULES.lots).map((pair) => {
       const good = chance.is(0.5), move = (worth: number) => Math.round(worth * chance.between(1 - RULES.wobble, 1 + RULES.wobble) / 5) * 5;
-      const [thing, other] = good ? [pair.good, pair.bad] : [pair.bad, pair.good];
-      return { pair, good, thing, worth: move(thing.worth), twin: move(other.worth) };
+      const thing = good ? pair.good : pair.bad;
+      return { pair, good, thing, worth: move(thing.worth) };
     });
   }
 
   // ---- what players may do ----
 
-  bid(seat: number) {
+  /** `at` is the price on the button. If someone was quicker, the bid does not count: nobody pays more than they saw. */
+  bid(seat: number, at = this.next()) {
     const s = this.seats[seat];
     if (!this.mayBid(seat)) return false;
+    if (at !== this.next()) { this.tell({ what: 'late', only: seat }); return false; }
     this.price = this.next(); this.leader = seat; this.count = 0; this.quiet = 0;
     this.bids.push({ seat, price: this.price });
     this.tell({ what: 'bid', seat, price: this.price });
@@ -102,11 +120,12 @@ export class Match {
     return true;
   }
 
+  /** One secret offer per lot, of any whole amount. 0 means no thanks. The money goes only if it is the highest. */
   offer(seat: number, amount: number) {
     const s = this.seats[seat];
-    if (this.phase !== 'clue' || s.bribe || !(RULES.bribes as readonly number[]).includes(amount) || amount > s.purse) return false;
-    s.bribe = amount; s.purse -= amount; this.paidBribes[seat] += amount;
-    this.tell({ what: 'bribe', seat });
+    if (this.phase !== 'clue' || !this.asking || s.offer !== null || !Number.isInteger(amount) || amount > s.purse || (amount !== 0 && amount < RULES.bribe)) return false;
+    s.offer = amount;
+    if (amount > 0) { this.offers.push({ seat, amount }); this.tell({ what: 'bribe', seat }); }
     return true;
   }
 
@@ -150,6 +169,23 @@ export class Match {
     return true;
   }
 
+  // ---- people who come and go ----
+
+  /** A bot plays on for someone who left. Their name stays, so that everyone knows whose things these are. */
+  leave(seat: number) {
+    const s = this.seats[seat]; if (s.bot) return;
+    s.bot = true; s.wait = 2; s.limit = 0;
+    this.tell({ what: 'swap', seat, name: s.who.name, bot: true });
+  }
+  /** Someone comes in during a match: back to their own place, or into the place of a bot. Returns the seat, or -1. */
+  enter(person: string, me: Me) {
+    let seat = this.seats.findIndex((s) => s.bot && s.person !== '' && s.person === person);
+    if (seat < 0) { seat = this.seats.findIndex((s) => s.bot && s.person === ''); if (seat < 0) seat = this.seats.findIndex((s) => s.bot); if (seat < 0) return -1; const s = this.seats[seat]; s.who = { ...s.who, name: me.name }; }
+    const s = this.seats[seat]; s.bot = false; s.person = person;
+    this.tell({ what: 'swap', seat, name: s.who.name, bot: false });
+    return seat;
+  }
+
   // ---- time ----
 
   step(dt: number) {
@@ -161,6 +197,11 @@ export class Match {
     }
     for (const f of [...this.air]) { f.left -= dt; if (f.left <= 0) { this.air.splice(this.air.indexOf(f), 1); this.land(f); } }
     if (this.phase === 'bid') { this.hammer(dt); if (this.phase === 'bid') this.bots(dt); return; }
+    if (this.phase === 'clue' && this.asking) {
+      for (const [i, s] of this.seats.entries()) if (s.bot && s.offer === null && this.left < s.offerAt) this.offer(i, this.gift(s));
+      // Nobody has to wait once every person has made up their mind.
+      if (this.left > 1.6 && this.seats.every((s) => s.bot || s.offer !== null)) { for (const s of this.seats) s.offerAt = Math.max(s.offerAt, this.chance.between(0.3, 1.5)); this.left = 1.6; }
+    }
     if (this.phase === 'goggles' && !this.taken) {
       const at = RULES.time.goggles - this.left, first = this.grabs.find((g) => at >= g.at);
       if (first) this.grab(first.seat);
@@ -171,7 +212,7 @@ export class Match {
 
   private turn() {
     if (this.phase === 'intro') return this.start(1);
-    if (this.phase === 'roll') { this.clues(); return this.go('clue', RULES.time.clue); }
+    if (this.phase === 'roll') { this.clues(); return this.go('clue', this.asking ? RULES.time.ask : RULES.time.clue); }
     if (this.phase === 'clue') { this.whispers(); return this.go('bid', 0); }
     if (this.phase === 'sold') {
       if (this.lot === RULES.refill) { for (const s of this.seats) s.bowl = fresh(); this.tell({ what: 'refill' }); }
@@ -188,8 +229,8 @@ export class Match {
   private go(phase: Phase, left: number) { this.phase = phase; this.left = left; this.tell({ what: 'phase', phase, lot: this.lot }); }
 
   private start(lot: number) {
-    this.lot = lot; this.price = 0; this.leader = null; this.count = 0; this.bids = []; this.quiet = 0; this.bidding = 0;
-    for (const s of this.seats) { s.knocked = false; s.bribe = 0; s.clue = ''; s.whisper = null; s.tail = false; }
+    this.offers = []; this.lot = lot; this.price = 0; this.leader = null; this.count = 0; this.bids = []; this.quiet = 0; this.bidding = 0;
+    for (const s of this.seats) { s.knocked = false; s.offer = null; s.clue = ''; s.whisper = null; s.tail = false; }
     this.go('roll', RULES.time.roll);
   }
 
@@ -201,25 +242,25 @@ export class Match {
       const honest = chance.is(RULES.honest), hint = honest === good;
       s.clue = hint ? bags[0][g++ % bags[0].length] : bags[1][b++ % bags[1].length];
       s.belief = hint ? RULES.honest : 1 - RULES.honest;
-      if (s.bot && s.purse > 150 && chance.is(s.who.style.bribes)) this.offerLater(this.seats.indexOf(s));
+      s.offerAt = chance.between(0.5, RULES.time.ask - 3);
     }
   }
 
-  private late: { seat: number; amount: number }[] = [];
-  private offerLater(seat: number) { this.late.push({ seat, amount: this.chance.pick(RULES.bribes) }); }
+  /** What a bot offers him. Brave bots offer more. */
+  private gift(s: Seat) { return this.chance.is(s.who.style.bribes) ? Math.min(s.purse, Math.round(this.chance.between(RULES.bribe, 18 + s.who.style.nerve * 42))) : 0; }
+  private get asking() { return this.asks.has(this.lot); }
 
+  /** He takes the highest offer and tells that person the truth. The others get to keep their money, and a piece of advice. */
   private whispers() {
-    for (const { seat, amount } of this.late.splice(0)) this.offer(seat, amount);
-    const { good, worth, twin } = this.now(), top = Math.max(...this.seats.map((s) => s.bribe));
-    if (top > 0) {
-      const best = this.chance.pick([...this.seats.keys()].filter((i) => this.seats[i].bribe === top));
-      for (const [i, s] of this.seats.entries()) {
-        if (!s.bribe) continue;
-        const truth = i === best, high = truth === good, about = truth ? worth : twin;
-        s.whisper = { high, about: high ? Math.floor(about / 50) * 50 : Math.max(50, Math.ceil(about / 50) * 50) };
-        s.belief = 0.8 * (high ? 1 : 0) + 0.2 * s.belief;
-        this.tell({ what: 'whisper', only: i, ...s.whisper });
-      }
+    const { good, worth } = this.now(), best = this.offers.reduce<{ seat: number; amount: number } | null>((top, o) => (!top || o.amount > top.amount ? o : top), null);
+    for (const { seat } of this.offers) {
+      const s = this.seats[seat];
+      if (seat === best!.seat) {
+        const paid = Math.min(best!.amount, s.purse);
+        s.purse -= paid; this.paidBribes[seat] += paid; s.belief = good ? 1 : 0;
+        s.whisper = { high: good, about: good ? Math.floor(worth / 50) * 50 : Math.max(50, Math.ceil(worth / 50) * 50), paid };
+      } else s.whisper = 'more';
+      this.tell({ what: 'whisper', only: seat, told: s.whisper === 'more' ? null : s.whisper });
     }
     const { pair } = this.now();
     for (const s of this.seats) {
@@ -295,10 +336,10 @@ export class Match {
       me, phase: this.phase, left: Math.max(0, this.left), lot: this.lot, lots: RULES.lots, shape: lot?.pair.shape ?? '',
       price: this.price, next: this.next(), leader: this.leader, count: this.count,
       seats: this.seats.map((o) => ({
-        name: o.who.name, sign: o.who.sign, colour: o.who.colour, bot: o.bot, purse: o.purse, coughing: o.cough > 0, ducking: o.duck > 0,
+        name: o.who.name, sign: o.who.sign, colour: o.who.colour, look: o.who.id, bot: o.bot, purse: o.purse, coughing: o.cough > 0, ducking: o.duck > 0,
         looking: o.looking > 0, goggles: o.goggles > 0, items: o.bought.length,
       })),
-      clue: s.clue, bribe: s.bribe, whisper: s.whisper, bowl: { ...s.bowl }, cough: s.cough, dizzy: s.dizzy, rest: s.rest, goggles: s.goggles,
+      clue: s.clue, asking: this.asking && this.phase === 'clue', offer: s.offer, whisper: s.whisper, bowl: { ...s.bowl }, cough: s.cough, dizzy: s.dizzy, rest: s.rest, goggles: s.goggles,
       looking: s.looking, ducking: s.duck > 0, knocked: s.knocked,
       canBid: this.mayBid(me), canThrow: this.mayThrow(me), canDuck: s.rest <= 0 && s.duck <= 0, canLook: this.mayLook(me),
       flying: this.phase === 'goggles' && !this.taken && RULES.time.goggles - this.left > RULES.grab.from,
