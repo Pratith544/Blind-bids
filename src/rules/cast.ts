@@ -1,15 +1,18 @@
 /** The six bots, in the order they sit, going round from your right. `nerve` is how far they go compared with what they think it is worth. `temper` is how much they throw.
- * `bribes` is how often they offer something when Mr Gavelwala asks. */
-export type Style = { nerve: number; temper: number; bribes: number; late?: boolean };
+ * `bribes` is how often they offer something when Mr Gavelwala asks.
+ *
+ * `tell` is the face they nearly always make after a peek, and whoever plays often can learn it: the truth, a lie, or the same face every time. */
+export type Tell = 'true' | 'lie' | 'laugh' | 'cry' | 'blank';
+export type Style = { nerve: number; temper: number; bribes: number; late?: boolean; tell?: Tell };
 export type Bidder = { id: string; name: string; sign: string; colour: string; style: Style };
 
 export const BOTS: Bidder[] = [
-  { id: 'dev', name: 'Discount Dev', sign: 'CHAI CAPITAL', colour: '#0a74e0', style: { nerve: 0.6, temper: 1, bribes: 0.35 } },
-  { id: 'linda', name: 'Soggy Linda', sign: 'IMPULSE LTD', colour: '#008a63', style: { nerve: 1.15, temper: 1.2, bribes: 0.6 } },
-  { id: 'uncle', name: 'Uncle Invoice', sign: 'NO REFUNDS PVT', colour: '#e06a00', style: { nerve: 0.7, temper: 0.6, bribes: 0.7 } },
-  { id: 'steve', name: 'Silent Steve', sign: 'LAST MINUTE INC', colour: '#1d4a86', style: { nerve: 0.95, temper: 0.5, bribes: 0.5, late: true } },
-  { id: 'rita', name: 'Refund Rita', sign: 'REGRET & CO', colour: '#7b2ff7', style: { nerve: 0.8, temper: 1.8, bribes: 0.45 } },
-  { id: 'mo', name: 'Moneybag Mo', sign: 'OVERBID BROS', colour: '#d42a80', style: { nerve: 1.45, temper: 0.8, bribes: 0.85 } },
+  { id: 'dev', name: 'Discount Dev', sign: 'CHAI CAPITAL', colour: '#0a74e0', style: { nerve: 0.6, temper: 1, bribes: 0.35, tell: 'lie' } },
+  { id: 'linda', name: 'Soggy Linda', sign: 'IMPULSE LTD', colour: '#008a63', style: { nerve: 1.15, temper: 1.2, bribes: 0.6, tell: 'cry' } },
+  { id: 'uncle', name: 'Uncle Invoice', sign: 'NO REFUNDS PVT', colour: '#e06a00', style: { nerve: 0.7, temper: 0.6, bribes: 0.7, tell: 'true' } },
+  { id: 'steve', name: 'Silent Steve', sign: 'LAST MINUTE INC', colour: '#1d4a86', style: { nerve: 0.95, temper: 0.5, bribes: 0.5, late: true, tell: 'blank' } },
+  { id: 'rita', name: 'Refund Rita', sign: 'REGRET & CO', colour: '#7b2ff7', style: { nerve: 0.8, temper: 1.8, bribes: 0.45, tell: 'true' } },
+  { id: 'mo', name: 'Moneybag Mo', sign: 'OVERBID BROS', colour: '#d42a80', style: { nerve: 1.45, temper: 0.8, bribes: 0.85, tell: 'laugh' } },
 ];
 /** Sits in only when friends have taken so many bodies that the six above are not enough. */
 const SPARE: Bidder = { id: 'you', name: 'Borrowed Bunty', sign: 'EMI EMPIRE', colour: '#d62f27', style: { nerve: 0.85, temper: 1, bribes: 0.5 } };

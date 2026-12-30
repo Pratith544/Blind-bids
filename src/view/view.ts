@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { HOST, type Bought, type News, type Seen } from '../rules/match';
+import { HOST, type Bought, type Face, type News, type Seen } from '../rules/match';
 import { RULES } from '../rules/numbers';
 import { cloth, Crowd, podium, room, Screen, stand, table, THIN, weave } from './hall';
 import { ball, box, can, melt, paint, pipe, V } from './kit';
@@ -41,6 +41,11 @@ export class View {
   private mine = new THREE.Group();
   private stageShow = new THREE.Group();
   private winners = new Map<number, Person>();
+  /** What only you see: the thing you just bought, right in front of you. */
+  private secret = new THREE.Group();
+  /** Mr Gavelwala is saying something. */
+  talking = false;
+  private spoke = false;
   private t = 0;
   private seen!: Seen;
   private slow = 0;
@@ -97,7 +102,7 @@ export class View {
   private makeHands(look: string, colour: string) {
     const body = bodyOf(look), skin = paint(body.skin), sleeve = body.sleeve ?? body.coat, limb = (s: number) => { const g = new THREE.Group(); g.add(pipe([V(s * 0.16, -0.42, 0.34), V(s * 0.09, -0.22, 0.16), V(0, -0.05, 0)], 0.058, sleeve)); const c = can(0.066, 0.066, body.cuff === false ? 0.001 : 0.04, body.cuff === false ? sleeve : '#ffffff', 0, -0.04, 0); c.rotation.z = s * 0.4; const h = hand(skin, true); h.scale.set(s, 1, 1); g.add(c, h); return melt(g); };
     const { right, left } = this.hands; right.add(limb(1), (() => { const p = paddle(colour, String(this.my || 7)); p.position.set(0, 0.05, 0.03); return p; })()); left.add(limb(-1));
-    this.cam.add(right, left);
+    this.cam.add(right, left, this.secret);
   }
 
   resize() {
@@ -142,7 +147,9 @@ export class View {
     if (n.what === 'phase') this.phase(n.phase, seen);
     if (n.what === 'bid') { this.crowd.excite(0.25); this.host.want = this.turnTo(HOST, n.seat); if (n.seat === this.my) this.bump = 1; else this.react(n.seat, 0.5, (p) => { p.right('up'); p.mouth('open'); p.eyes('plain'); }); }
     if (n.what === 'count') this.bang(0.5);
-    if (n.what === 'sold') this.sold(n.seat);
+    if (n.what === 'sold') this.sold(n.seat, n.from);
+    if (n.what === 'face') this.faced(n.seat, n.face);
+    if (n.what === 'offered' && n.seat !== this.my) this.react(n.seat, 1.6, (p) => { p.right('up'); p.left('point'); p.mouth('smile'); });
     if (n.what === 'bribe' && n.seat !== this.my) { const note = box(0.13, 0.002, 0.07, '#8fd14f', 0, 0, 0, 0.001), a = this.headOf(n.seat).add(V(0, -0.35, 0)), b = this.headOf(HOST); this.scene.add(note); this.react(n.seat, 1.2, (p) => { p.left('point'); p.eyes('plain', -0.3); p.mouth('smile'); }); this.play(1.3, (k) => { note.position.lerpVectors(a, b, k); note.position.y += Math.sin(k * Math.PI) * 0.5; note.rotation.set(k * 9, k * 7, 0); }, () => this.scene.remove(note)); }
     if (n.what === 'whisper') { this.stay = 3.2; this.guest.mouth(n.told ? 'open' : 'grit'); this.guest.left(n.told ? 'chin' : 'point'); }
     if (n.what === 'throw') this.launch(n);
@@ -153,7 +160,12 @@ export class View {
   }
 
   private phase(phase: Seen['phase'], seen: Seen) {
-    if (phase === 'roll') this.bring(seen, true);
+    if (phase === 'roll') {
+      if (seen.again) this.unshelve(seen.again.seller, seen.again.place);
+      this.bring(seen, true);
+    }
+    if (phase === 'peek' && seen.leader !== null && seen.leader !== this.my) this.react(seen.leader, RULES.time.peek, (p) => { p.right('rest'); p.left('chin'); p.mouth('open'); p.eyes('wide', 0.2); p.want = { yaw: 0, pitch: 0.55 }; });
+    if (phase !== 'peek') this.secret.clear();
     if (phase === 'clue' && seen.asking) { this.stay = 0; this.guest.group.visible = true; this.guest.left('beg'); this.play(0.45, (k) => { this.guest.duck((1 - ease(k)) * 2.6); }); this.guest.mouth('smile'); }
     // If he has something to whisper to you, he stays a little longer.
     if (phase === 'bid' && this.guest.group.visible) { const now = this.turnOf; setTimeout(() => now === this.turnOf && this.play(0.35, (k) => this.guest.duck(k * 2.6), () => { this.guest.group.visible = false; }), this.stay * 1000); }
@@ -161,12 +173,42 @@ export class View {
     if (phase === 'end') { this.lump.visible = false; this.uncover(); this.guest.group.visible = false; this.crowd.excite(1); }
   }
 
-  /** A new lump. It falls from the ceiling, unless you come in when it is already there. */
+  /** Something leaves a table, and the rest moves up. */
+  private unshelve(seat: number, place: number) {
+    const box_ = seat === this.my ? this.mine : this.chairs[seat]!.prizes, gone = box_.children[place]; if (gone) box_.remove(gone);
+    box_.children.forEach((c, n) => { c.position.set((n % 3) * 0.24, 0.075, Math.floor(n / 3) * -0.2); });
+  }
+  /** Where a lump lands when someone buys it, just above their table. */
+  private spotOf(seat: number) { return seat === this.my ? V(this.mine.position.x, 0.4, 3.1) : V(0, 0, 0).setFromMatrixPosition(this.chairs[seat]!.seat.matrixWorld).multiplyScalar(0.9).setY(0.4); }
+
+  /** Your own peek: the cloth flies off, and only your screen shows it. */
+  private unveil(seen: Seen) {
+    const it = thing(seen.peek!.thing.id), c = cloth(seen.shape, seen.dye), g = new THREE.Group(), tall = this.cam.aspect < 1, size = tall ? 0.62 : 0.86; it.visible = false; g.add(it, c);
+    this.secret.clear(); this.secret.add(g); this.secret.position.set(tall ? 0 : 0.42, tall ? 0.02 : -0.55, -2.1); this.secret.rotation.x = 0.12; g.scale.setScalar(size);
+    this.play(1.4, (k) => { const s = Math.max(0, (k - 0.35) / 0.65); g.scale.setScalar(size * ease(k / 0.3)); if (k < 0.35) { c.rotation.z = Math.sin(k * 90) * 0.05; return; } it.visible = true; c.position.set(s * 0.5, ease(s) * 2.4, -s * 0.6); c.rotation.set(s * 2.2, s * 1.4, s * 2); c.scale.setScalar(1 - s * 0.75); }, () => { c.visible = false; });
+  }
+
+  /** Everyone sees the face, on the big screen and at the table. */
+  private faced(seat: number, face: Face) {
+    this.crowd.excite(face === 'laugh' ? 1 : face === 'cry' ? 0.5 : 0.15);
+    for (const [k, o] of this.chairs.entries()) if (o && k !== seat && o.busy < 0.3) this.react(k, 2.2, (p) => { p.want = this.turnTo(k, seat); p.mouth(face === 'laugh' ? 'open' : face === 'cry' ? 'laugh' : 'worry'); p.eyes(face === 'cry' ? 'shut' : 'plain', 0.2); });
+    const c = this.chairs[seat]; if (!c) return; c.busy = 0;
+    this.react(seat, 4, (p) => {
+      p.want = { yaw: this.turnTo(seat, this.my).yaw, pitch: face === 'laugh' ? -0.18 : face === 'cry' ? 0.12 : 0 };
+      if (face === 'laugh') { p.right('cheer'); p.left('cheer'); p.mouth('laugh'); p.eyes('shut', 0.2); p.shake = 1.2; }
+      if (face === 'cry') { p.right('face'); p.left('face'); p.mouth('open'); p.eyes('shut', 0.35); p.shake = 0.9; }
+      if (face === 'blank') { p.right('cross'); p.left('cross'); p.mouth('grit'); p.eyes('plain', 0); }
+    });
+    if (face === 'cry') for (let i = 0; i < 7; i++) setTimeout(() => this.burst(this.headOf(seat).add(V(0, -0.05, 0)), '#6fd8ff', 5), i * 330);
+  }
+
+  /** A new lump. It falls from the ceiling, or comes back from a table. If you come in when it is already there, it just stands there. */
   private bring(seen: Seen, fall: boolean) {
     const now = ++this.turnOf; this.guest.group.visible = false;
-    this.uncover(); this.lump.clear(); this.lump.visible = true; this.lump.scale.setScalar(1); this.lump.position.set(0, 0, 0); this.lump.rotation.y = seen.lot * 1.9;
-    this.lump.add(stand(TOP)); this.cover = cloth(seen.shape, seen.lot); this.cover.position.y = TOP; this.lump.add(this.cover);
-    if (fall) this.play(1.5, (k) => { if (now !== this.turnOf) return; const drop = Math.min(1, k / 0.55), bounce = k < 0.55 ? 0 : Math.abs(Math.sin(((k - 0.55) / 0.45) * Math.PI * 2)) * (1 - k) * 0.55; this.lump.position.y = (1 - drop * drop) * 5.2 + bounce; const s = k < 0.55 ? 1 : 1 - Math.sin(((k - 0.55) / 0.45) * Math.PI) * 0.1; this.lump.scale.set(2 - s, s, 2 - s); }, () => { if (now !== this.turnOf) return; this.lump.scale.setScalar(1); this.lump.position.y = 0; });
+    this.uncover(); this.lump.clear(); this.lump.visible = true; this.lump.scale.setScalar(1); this.lump.position.set(0, 0, 0); this.lump.rotation.y = seen.dye * 1.9;
+    this.lump.add(stand(TOP)); this.cover = cloth(seen.shape, seen.dye); this.cover.position.y = TOP; this.lump.add(this.cover);
+    if (fall && seen.again) { const from = this.spotOf(seen.again.seller); this.play(1.1, (k) => { if (now !== this.turnOf) return; const e = ease(k); this.lump.position.lerpVectors(from, V(0, 0, 0), e); this.lump.position.y += Math.sin(k * Math.PI) * 0.9; this.lump.scale.setScalar(0.22 + 0.78 * e); }, () => { if (now !== this.turnOf) return; this.lump.scale.setScalar(1); this.lump.position.set(0, 0, 0); }); }
+    else if (fall) this.play(1.5, (k) => { if (now !== this.turnOf) return; const drop = Math.min(1, k / 0.55), bounce = k < 0.55 ? 0 : Math.abs(Math.sin(((k - 0.55) / 0.45) * Math.PI * 2)) * (1 - k) * 0.55; this.lump.position.y = (1 - drop * drop) * 5.2 + bounce; const s = k < 0.55 ? 1 : 1 - Math.sin(((k - 0.55) / 0.45) * Math.PI) * 0.1; this.lump.scale.set(2 - s, s, 2 - s); }, () => { if (now !== this.turnOf) return; this.lump.scale.setScalar(1); this.lump.position.y = 0; });
     this.crowd.excite(0.5); for (const c of this.chairs) if (c) { c.person.mouth('smile'); c.person.eyes('plain'); }
   }
 
@@ -174,11 +216,13 @@ export class View {
     this.host.mouth('open'); this.play(0.32, (k) => { this.host.group.rotation.x = Math.sin(k * Math.PI) * 0.16 * (0.6 + hard); this.host.right(k > 0.3 && k < 0.8 ? 'point' : 'gavel'); }, () => { this.host.group.rotation.x = 0; this.host.right('gavel'); this.host.mouth('smile'); });
   }
 
-  private sold(seat: number | null) {
+  private sold(buyer: number | null, from_: number | null) {
+    // If nobody wants something that was sold on, it goes back to where it came from.
+    const seat = buyer ?? from_;
     const now = this.turnOf;
     this.bang(1.2); this.crowd.excite(0.9);
-    const g = this.lump, from = V(0, 0, 0), to = seat === null ? V(0, 6, 0) : seat === this.my ? V(this.mine.position.x, 0.4, 3.1) : V(0, 0, 0).setFromMatrixPosition(this.chairs[seat]!.seat.matrixWorld).multiplyScalar(0.9).setY(0.4), cover = this.cover, colour = this.seen.lot;
-    if (seat !== null && seat !== this.my) this.react(seat, 2.6, (p) => { p.right('cheer'); p.left('cheer'); p.mouth('laugh'); p.eyes('plain', 0.2); });
+    const g = this.lump, from = V(0, 0, 0), to = seat === null ? V(0, 6, 0) : this.spotOf(seat), cover = this.cover, colour = this.seen.dye;
+    if (buyer !== null && buyer !== this.my) this.react(buyer, 2.4, (p) => { p.right('cheer'); p.left('cheer'); p.mouth('laugh'); p.eyes('plain', 0.2); });
     setTimeout(() => this.play(0.9, (k) => { if (now !== this.turnOf) return; const e = k * k * (3 - 2 * k); g.position.lerpVectors(from, to, e); g.position.y += Math.sin(k * Math.PI) * 0.8; g.scale.setScalar(1 - 0.78 * e); g.rotation.y += 0.09; }, () => {
       if (now === this.turnOf) g.visible = false; if (seat === null || !cover) return;
       this.shelve(seat === this.my ? this.mine : this.chairs[seat]!.prizes, cover.geometry, colour);
@@ -201,7 +245,7 @@ export class View {
     for (const [k, o] of this.chairs.entries()) if (o && k !== n.to && o.busy < 0.3) this.react(k, 1.4, (p) => { p.mouth('laugh'); p.eyes(k % 2 ? 'shut' : 'plain', 0.2); });
     this.react(n.to, 1.7, (p) => { p.splat(n.food); p.shake = 1; p.right('face'); p.left('face'); p.mouth('open'); p.eyes('shut'); }); const hitOne = this.chairs[n.to]; if (hitOne) { hitOne.busy = 1.7; hitOne.messy = 7; }
   }
-  private burst(at: THREE.Vector3, colour: string) { for (let i = 0; i < 12; i++) { const m = ball(0.02 + Math.random() * 0.025, colour, at.x, at.y, at.z); this.scene.add(m); this.drops.push({ m, v: V(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(3.4), t: 0 }); } }
+  private burst(at: THREE.Vector3, colour: string, many = 12) { for (let i = 0; i < many; i++) { const m = ball(0.02 + Math.random() * 0.025, colour, at.x, at.y, at.z); this.scene.add(m); this.drops.push({ m, v: V(Math.random() - 0.5, Math.random() * 0.9, Math.random() - 0.5).multiplyScalar(3.4), t: 0 }); } }
 
   private caught(seat: number | null) {
     const from = this.goggles.position.clone(); this.gogglesT = -1; if (!this.goggles.visible) return;
@@ -211,19 +255,22 @@ export class View {
   }
 
   /** The cloth goes see-through for you, or back. */
-  private uncover() { if (this.inside) { this.lump.remove(this.inside); this.inside = undefined; } if (this.cover) { this.cover.material = weave(this.seen?.lot ?? 0); this.cover.castShadow = true; } }
+  private uncover() { if (this.inside) { this.lump.remove(this.inside); this.inside = undefined; } if (this.cover) { this.cover.material = weave(this.seen?.dye ?? 0); this.cover.castShadow = true; } }
 
   see(seen: Seen) {
     // Nobody wants him here, so he goes back to his desk.
     if (seen.offer === 0 && this.seen?.offer === null && this.guest.group.visible) { this.guest.mouth('worry'); this.play(0.45, (k) => this.guest.duck(k * 2.6), () => { this.guest.group.visible = false; }); }
     this.seen = seen;
+    if (seen.peek && !this.secret.children.length) this.unveil(seen);
     if (seen.thing && !this.inside && this.cover) { this.inside = bones(seen.thing.id); this.inside.position.y = TOP; this.lump.add(this.inside); this.cover.material = THIN; this.cover.castShadow = false; }
     if (!seen.thing && this.inside) this.uncover();
-    const who = seen.leader === null ? null : seen.seats[seen.leader], lot = `LOT ${seen.lot} OF ${seen.lots}`, cr = `₹${seen.price} CR`;
+    const who = seen.leader === null ? null : seen.seats[seen.leader], lot = seen.again ? `LOT ${seen.again.lot} IS BACK` : `LOT ${seen.lot} OF ${seen.lots}`, cr = `₹${seen.price} CR`;
     if (seen.phase === 'intro') this.screen.show({ top: 'WELCOME TO', big: 'BLIND BIDS', bar: 'NO REFUNDS. NO PEEKING.' });
+    else if ((seen.phase === 'roll' || seen.phase === 'clue') && seen.again) this.screen.show({ top: lot, big: 'WHO WANTS IT?', bar: `NOT ${seen.seats[seen.again.seller].name.toUpperCase()}`, colour: seen.seats[seen.again.seller].colour });
+    else if (seen.phase === 'peek' && who) this.screen.show(seen.face ? { top: who.name.toUpperCase(), face: seen.face, bar: { laugh: 'IS SO HAPPY', cry: 'IS IN TEARS', blank: 'SAYS NOTHING' }[seen.face], colour: who.colour } : { top: who.name.toUpperCase(), big: 'IS PEEKING', bar: 'WATCH THE FACE', colour: who.colour });
     else if (seen.phase === 'roll' || seen.phase === 'clue') this.screen.show({ top: lot, big: 'WHAT IS IT?' });
     else if (seen.phase === 'bid') this.screen.show(who ? { top: lot, big: cr, bar: who.sign, colour: who.colour, count: seen.count + 1 } : { top: lot, big: `₹${seen.next} CR`, bar: 'WHO WILL START?', colour: '#4a3a92' });
-    else if (seen.phase === 'sold') this.screen.show(who ? { top: 'SOLD FOR', big: cr, bar: who.sign, colour: who.colour, count: 3 } : { top: lot, big: 'NOBODY?', bar: 'IT GOES BACK IN THE VAN', colour: '#4a3a92' });
+    else if (seen.phase === 'sold') this.screen.show(who ? { top: 'SOLD FOR', big: cr, bar: who.sign, colour: who.colour, count: 3 } : { top: lot, big: 'NOBODY?', bar: seen.again ? `BACK TO ${seen.seats[seen.again.seller].name.toUpperCase()}` : 'IT GOES BACK IN THE VAN', colour: '#4a3a92' });
     else if (seen.phase === 'goggles') this.screen.show({ top: 'THE PORTER TRIPPED!', big: 'GRAB THEM', bar: 'X-RAY GOGGLES' });
     else this.screen.show({ top: 'CHAMPION BIDDER', big: seen.results ? seen.seats[seen.results[0].seat].name.toUpperCase() : '', bar: seen.results ? seen.seats[seen.results[0].seat].sign : '', colour: seen.results ? seen.seats[seen.results[0].seat].colour : undefined });
   }
@@ -278,10 +325,13 @@ export class View {
       }
       (p.group.userData.paddle as THREE.Object3D).visible = lead || (c.busy > 0 && c.busy < 0.6 && s.phase === 'bid'); p.goggles(me.looking); p.duck(me.ducking ? 1 : 0); p.move(dt, t);
     }
+    // His mouth moves while he talks.
+    if (this.talking) { this.host.mouth(Math.sin(t * 21) + Math.sin(t * 13) > 0 ? 'open' : 'smile'); this.spoke = true; } else if (this.spoke) { this.host.mouth('smile'); this.spoke = false; }
+    if (this.secret.children.length) this.secret.children[0].rotation.y = Math.sin(t * 0.9) * 0.5 - 0.2;
     this.host.move(dt, t); this.guest.move(dt, t); for (const p of this.winners.values()) p.move(dt, t); this.crowd.move(dt, t);
 
-    const over = s.phase === 'end' || s.phase === 'intro', side = Math.min(0.46, 0.34 * this.cam.aspect * (this.cam.fov / 60)), up = s.leader === this.my ? 1 : 0, { right, left } = this.hands; this.bump = Math.max(0, this.bump - dt * 3);
-    right.visible = left.visible = !over && !s.thing; right.position.set(side, right.position.y + ((up ? -0.36 : -1.1) + this.bump * 0.06 - right.position.y) * (1 - Math.exp(-dt * 12)), -0.75); right.rotation.z = -0.12 + (s.cough > 0 ? Math.sin(t * 20) * 0.1 : 0);
+    const over = s.phase === 'end' || s.phase === 'intro', side = Math.min(0.46, 0.34 * this.cam.aspect * (this.cam.fov / 60)), up = s.leader === this.my && (s.phase === 'bid' || s.phase === 'sold') ? 1 : 0, { right, left } = this.hands; this.bump = Math.max(0, this.bump - dt * 3);
+    right.visible = left.visible = !over && !s.thing && !s.peek; right.position.set(side, right.position.y + ((up ? -0.36 : -1.1) + this.bump * 0.06 - right.position.y) * (1 - Math.exp(-dt * 12)), -0.75); right.rotation.z = -0.12 + (s.cough > 0 ? Math.sin(t * 20) * 0.1 : 0);
     left.position.set(-side * 0.8, -0.95 + this.fling * 0.6, -0.75 - this.fling * 0.3); this.fling = Math.max(0, this.fling - dt * 3.2);
     this.r.render(this.scene, this.cam);
   }

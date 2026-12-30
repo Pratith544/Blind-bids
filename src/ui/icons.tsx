@@ -1,3 +1,4 @@
+import type { Face } from '../rules/match';
 import type { Food } from '../rules/numbers';
 const INK = '#170b3b';
 const FOOD: Record<Food, React.ReactNode> = {
@@ -7,6 +8,13 @@ const FOOD: Record<Food, React.ReactNode> = {
   cake: <><path d="M6 28h36v12H6z" fill="#f7c98a" /><path d="M6 28c0-9 8-7 10-12 3-6 13-6 16 0 2 5 10 3 10 12z" fill="#fff" /><circle cx="24" cy="9" r="5" fill="#d8152a" /></>,
 };
 export const FoodIcon = ({ kind }: { kind: Food }) => <svg viewBox="0 0 48 48" aria-hidden="true" stroke={INK} strokeWidth="3" strokeLinejoin="round">{FOOD[kind]}</svg>;
+const FACE: Record<Face, React.ReactNode> = {
+  laugh: <><path d="m12 20 6-3-6-3M36 14l-6 3 6 3" fill="none" /><path d="M12 26h24a12 12 0 0 1-24 0z" fill="#7a1322" /><path d="M14 27h20v4H14z" fill="#fff" stroke="none" /></>,
+  cry: <><path d="M11 19q4 4 8 0M29 19q4 4 8 0M16 38q8-9 16 0" fill="none" /><path d="M12 24c-5 8-5 12-1 12s4-5 1-12zM36 24c5 8 5 12 1 12s-4-5-1-12z" fill="#39c8ff" strokeWidth="2" /></>,
+  blank: <><circle cx="16" cy="19" r="2.500" fill={INK} /><circle cx="32" cy="19" r="2.500" fill={INK} /><path d="M15 33h18" fill="none" /></>,
+};
+export const FaceIcon = ({ kind }: { kind: Face }) => <svg className="face" viewBox="0 0 48 48" aria-hidden="true" stroke={INK} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><circle cx="24" cy="25" r="20" fill="#ffd84d" />{FACE[kind]}</svg>;
+export const Tag = () => <svg viewBox="0 0 48 34" aria-hidden="true" stroke={INK} strokeWidth="3" strokeLinejoin="round"><path d="M3 17 16 4h28v26H16z" fill="#ff8fc0" /><circle cx="16" cy="17" r="3.500" fill="#fff" /><path d="M25 12h11M25 17h11M29 12c7 0 7 9-3 9l8 6" fill="none" strokeWidth="2.500" /></svg>;
 export const Goggles = () => <svg viewBox="0 0 48 30" aria-hidden="true" stroke={INK} strokeWidth="3" strokeLinejoin="round"><path d="M2 12h44v6H2z" fill="#d62f27" /><circle cx="14" cy="15" r="11" fill="#19e3ff" /><circle cx="34" cy="15" r="11" fill="#19e3ff" /></svg>;
 export const Arrow = ({ left }: { left?: boolean }) => <svg className="arrow" viewBox="0 0 34 26" aria-hidden="true" style={left ? { transform: 'scaleX(-1)' } : undefined}><path d="M2 9h16V2l14 11-14 11v-7H2z" fill="#c9241b" stroke={INK} strokeWidth="3" strokeLinejoin="round" /></svg>;
 export const Speaker = ({ off }: { off: boolean }) => <svg viewBox="0 0 28 28" aria-hidden="true" fill="none" stroke={INK} strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><path d="M4 11v6h5l7 5V6l-7 5z" fill={INK} />{off ? <path d="m20 11 5 6m0-6-5 6" /> : <path d="M20 10q3 4 0 8M23 7q6 7 0 14" />}</svg>;

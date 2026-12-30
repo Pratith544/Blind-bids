@@ -31,14 +31,23 @@ export class Screen {
     this.texture = new THREE.CanvasTexture(this.canvas); this.texture.colorSpace = THREE.SRGBColorSpace; this.texture.anisotropy = 4;
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(6.8, 3.4), new THREE.MeshBasicMaterial({ map: this.texture, toneMapped: false, fog: false }));
   }
-  show(o: { top?: string; big?: string; bar?: string; colour?: string; count?: number }) {
+  show(o: { top?: string; big?: string; bar?: string; colour?: string; count?: number; face?: 'laugh' | 'cry' | 'blank' }) {
     const key = JSON.stringify(o); if (key === this.last) return; this.last = key;
     const c = this.canvas.getContext('2d')!; c.fillStyle = '#140a3a'; c.fillRect(0, 0, 1024, 512);
     for (let i = 0; i < 14; i++) { const a = Math.PI + (i * Math.PI) / 14, b = a + Math.PI / 14; c.fillStyle = i % 2 ? '#1d0f52' : '#26136b'; c.beginPath(); c.moveTo(512, 550); c.lineTo(512 + Math.cos(a) * 850, 550 + Math.sin(a) * 850); c.lineTo(512 + Math.cos(b) * 850, 550 + Math.sin(b) * 850); c.fill(); }
     if (o.top) fit(c, o.top, 512, 60, 900, 42, '#7fe3ff');
     if (o.big) fit(c, o.big, 512, 165, 940, 135, '#ffd84d');
-    if (o.bar) { c.fillStyle = o.colour ?? '#d62f27'; c.fillRect(150, 252, 724, 66); fit(c, o.bar, 512, 288, 680, 44, '#ffffff'); }
+    if (o.bar && !o.face) { c.fillStyle = o.colour ?? '#d62f27'; c.fillRect(150, 252, 724, 66); fit(c, o.bar, 512, 288, 680, 44, '#ffffff'); }
     if (o.count !== undefined) for (let i = 0; i < 3; i++) { c.fillStyle = i < o.count ? '#ffd84d' : '#4a3a92'; c.beginPath(); c.arc(442 + i * 70, 366, 20, 0, 7); c.fill(); }
+    if (o.face) {
+      const x = 512, y = 215, r = 118, dot = (px: number, py: number, s: number, f: string) => { c.fillStyle = f; c.beginPath(); c.arc(px, py, s, 0, 7); c.fill(); };
+      dot(x, y, r, '#170b3b'); dot(x, y, r - 9, '#ffd84d'); c.lineWidth = 13; c.lineCap = c.lineJoin = 'round'; c.strokeStyle = '#170b3b';
+      const line = (...p: number[]) => { c.beginPath(); for (let i = 0; i < p.length; i += 2) c.lineTo(x + p[i], y + p[i + 1]); c.stroke(); }, bow = (px: number, py: number, s: number, up: boolean) => { c.beginPath(); c.arc(x + px, y + py, s, up ? Math.PI * 1.15 : Math.PI * 0.15, up ? Math.PI * 1.85 : Math.PI * 0.85); c.stroke(); };
+      if (o.face === 'laugh') { line(-66, -45, -30, -28, -66, -11); line(66, -45, 30, -28, 66, -11); c.fillStyle = '#7a1322'; c.beginPath(); c.arc(x, y + 14, 62, 0, Math.PI); c.closePath(); c.fill(); c.stroke(); c.fillStyle = '#ffffff'; c.fillRect(x - 50, y + 21, 100, 15); }
+      if (o.face === 'cry') { bow(-44, -40, 24, false); bow(44, -40, 24, false); bow(0, 92, 46, true); for (const s of [-1, 1]) { c.fillStyle = '#39c8ff'; c.beginPath(); c.ellipse(x + s * 62, y + 26, 17, 34, s * -0.12, 0, 7); c.fill(); } }
+      if (o.face === 'blank') { dot(x - 40, y - 24, 12, '#170b3b'); dot(x + 40, y - 24, 12, '#170b3b'); line(-44, 44, 44, 44); }
+      if (o.bar) { c.fillStyle = o.colour ?? '#d62f27'; c.fillRect(150, 356, 724, 66); fit(c, o.bar, 512, 392, 680, 44, '#ffffff'); }
+    }
     this.texture.needsUpdate = true;
   }
 }

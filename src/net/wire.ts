@@ -1,5 +1,5 @@
 /** Raise this when the messages or the rules change, so that old and new versions of the game do not try to talk. */
-export const WIRE = 1;
+export const WIRE = 2;
 
 /** Every message is a small piece of JSON. */
 export const pack = (message: object): Uint8Array<ArrayBuffer> => new TextEncoder().encode(JSON.stringify(message));

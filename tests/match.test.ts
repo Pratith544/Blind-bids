@@ -17,7 +17,7 @@ describe('a match', () => {
       expect(results).toHaveLength(7);
       for (const r of results) {
         expect(r.purse).toBeGreaterThanOrEqual(0);
-        const fines = RULES.purse - r.purse - r.bribes - r.bought.reduce((s, b) => s + b.paid, 0);
+        const fines = RULES.purse - r.purse - r.bribes - r.bought.reduce((s, b) => s + b.paid, 0) - r.sold.reduce((s, b) => s + b.paid - b.got, 0);
         expect(fines).toBe(0);
         expect(r.total).toBe(r.purse + r.bought.reduce((s, b) => s + b.worth, 0));
       }
@@ -102,6 +102,36 @@ describe('food', () => {
     expect(fly(m).some((n) => n.what === 'dodge')).toBe(true); expect(m.leader).toBe(0);
   });
   it('gets you a fine for hitting Mr Gavelwala', () => { const m = bidding(); m.toss(2, 'egg', HOST); fly(m); expect(m.seen(2).seats[2].purse).toBe(RULES.purse - RULES.fine); });
+});
+
+describe('the peek', () => {
+  const four = [0, 1, 2, 3].map((i) => ({ who: { ...you, id: `p${i}` }, bot: false }));
+  /** Seat 1 has just bought something and is looking at it. */
+  const looking = (seed: number) => { const m = new Match(seed, four); until(m, (x) => x.phase === 'bid'); m.bid(1); until(m, (x) => x.phase === 'sold'); expect(m.seen(1).mine).toEqual([]); until(m, (x) => x.phase === 'peek'); return m; };
+  it('shows the thing to the buyer and to nobody else', () => {
+    const m = looking(3), name = m.seen(1).peek!.thing.name; expect(m.seen(1).mine[0].name).toBe(name); m.show(1, 'cry');
+    for (const i of [0, 2, 3]) { expect(m.seen(i).peek).toBeNull(); expect(JSON.stringify([m.seen(i), m.news(i)])).not.toContain(name); }
+    expect(m.seen(0).face).toBe('cry');
+  });
+  it('lets only the buyer make a face, and only one', () => { const m = looking(4); expect(m.show(0, 'laugh')).toBe(false); expect(m.show(1, 'grin' as never)).toBe(false); expect(m.show(1, 'laugh')).toBe(true); expect(m.show(1, 'cry')).toBe(false); });
+  it('goes on with a blank face when someone cannot decide', () => { const m = looking(5); until(m, (x) => x.phase !== 'peek', 30 * 12); expect(m.seen(1).mine[0].face).toBe('blank'); });
+  it('does not happen when nobody bought the lump', () => { const m = new Match(6, four); until(m, (x) => x.phase === 'sold'); until(m, (x) => x.phase !== 'sold'); expect(m.phase).toBe('roll'); });
+
+  it('comes before selling it on: the buyer pays the seller, and everyone sees the old face but not the thing', () => {
+    const m = looking(7), name = m.seen(1).peek!.thing.name, first = m.seen(1).mine[0]; m.show(1, 'laugh');
+    expect(m.resell(1, 99)).toBe(false); expect(m.resell(0, 1)).toBe(false); expect(m.resell(1, first.lot)).toBe(true); expect(m.resell(1, first.lot)).toBe(false);
+    until(m, (x) => x.phase === 'clue'); expect(m.lot).toBe(1); expect(m.seen(0).again).toEqual({ seller: 1, lot: 1, paid: first.paid, face: 'laugh', place: 0, name: null }); expect(m.seen(1).again!.name).toBe(name); expect(m.seen(0).clue).not.toBe(''); expect(m.seen(0).asking).toBe(false);
+    for (const i of [0, 2, 3]) expect(JSON.stringify([m.seen(i), m.news(i)])).not.toContain(name);
+    until(m, (x) => x.phase === 'bid'); expect(m.bid(1)).toBe(false); m.bid(0); m.bid(2); until(m, (x) => x.phase === 'peek');
+    expect(m.seen(2).peek!.thing.name).toBe(name); expect(m.seen(0).seats.map((s) => s.purse)).toEqual([500, 500 - first.paid + 30, 470, 500]); expect(m.seen(1).mine).toEqual([]); expect(m.seen(1).canSell).toBe(false);
+    until(m, (x) => x.phase === 'roll'); expect(m.lot).toBe(2); expect(m.seen(0).again).toBeNull();
+    until(m, (x) => x.phase === 'end', 60 * 30 * 20); const r = m.seen(0).results!; expect(r.find((x) => x.seat === 1)!.sold[0]).toMatchObject({ got: 30, to: 2, paid: first.paid, face: 'laugh' });
+  });
+  it('gives it back when nobody wants it', () => { const m = looking(8); m.show(1, 'cry'); m.resell(1, 1); until(m, (x) => x.phase === 'bid'); until(m, (x) => x.phase === 'roll' && x.lot === 2); expect(m.seen(1).mine).toHaveLength(1); expect(m.seen(1).seats[1].purse).toBe(480); });
+  it('still sells something on after the last lot', () => {
+    const m = new Match(9, four); until(m, (x) => x.lot === RULES.lots && x.phase === 'bid'); m.bid(3); until(m, (x) => x.phase === 'peek'); expect(m.resell(3, RULES.lots)).toBe(true);
+    until(m, (x) => x.phase === 'bid'); expect(m.seen(0).again?.seller).toBe(3); until(m, (x) => x.phase === 'end');
+  });
 });
 
 describe('goggles', () => {

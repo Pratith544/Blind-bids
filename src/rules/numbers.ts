@@ -16,7 +16,13 @@ export const RULES = {
    */
   asks: { least: 3, most: 5 },
   bribe: 5,
-  time: { intro: 3.2, roll: 3.6, clue: 5, ask: 14, sold: 3.4, goggles: 8 },
+  time: { intro: 3.2, roll: 3.6, clue: 5, ask: 14, sold: 2.6, goggles: 8, peek: 11 },
+  /** The buyer looks under the cloth alone. Once they have made a face, or `peek` minus this has passed, everyone gets this long to look at it. */
+  face: 2.5,
+  /** Selling on. Everyone may do it once a match, but all bots together only this often, or a match gets too long. */
+  botSales: 2,
+  /** How often a clue about something that comes back is still believed, now that its owner wants to be rid of it. */
+  trust: 0.35,
   /** Going once, going twice, sold. `slow` is one count, and after `patience` seconds of bidding it becomes `quick`. */
   hammer: { slow: 2, quick: 1.1, patience: 24, nobody: 7 },
   /** Lots after which the porter trips and a pair of goggles flies across the hall. */

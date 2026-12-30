@@ -52,6 +52,21 @@ describe('a hall with friends', () => {
     [c, b, a].forEach((p) => p.leave());
   }, 30_000);
 
+  it('lets a guest peek, make a face and sell it on, and nobody else hears what it was', async () => {
+    const a = new Player('Asif', true); await until('the hall', () => a.room.view().state === 'open');
+    const b = new Player('Beena', false, a.room.code), c = new Player('Charu', false, a.room.code); await until('both guests', () => a.room.view().people.length === 3);
+    a.begin(); await until('the start', () => b.game?.seen != null && c.game?.seen != null); hurry(a, () => a.host.phase === 'bid');
+    const bots = (a.host as unknown as { seats: { bot: boolean; limit: number }[] }).seats, calm = () => { for (const s of bots) if (s.bot) s.limit = 0; };
+    calm(); a.host.bid(1); hurry(a, () => a.host.phase === 'peek' && a.host.leader === 1); await until('the peek', () => b.game!.seen!.peek !== null && c.game!.seen!.phase === 'peek');
+    const name = b.game!.seen!.peek!.thing.name, lot = b.game!.seen!.lot; expect(c.game!.seen!.peek).toBeNull();
+    c.game!.show('laugh'); b.room.act({ what: 'show', face: 'grin' }); await wait(200); expect(a.host.seen(0).face).toBeNull();
+    b.game!.show('cry'); await until('the face', () => a.host.seen(0).face === 'cry' && c.game!.seen!.face === 'cry');
+    b.game!.resell(lot); await until('the sale', () => a.host.seen(1).selling); hurry(a, () => a.host.phase === 'clue'); await until('the lump to come back', () => c.game!.seen!.again != null);
+    expect(c.game!.seen!.again).toMatchObject({ seller: 1, face: 'cry', name: null }); expect(b.game!.seen!.again!.name).toBe(name);
+    expect(c.raw.some((r) => r.includes(name))).toBe(false);
+    [c, b, a].forEach((p) => p.leave());
+  }, 30_000);
+
   it('puts a bot in for someone who leaves, and gives the place back', async () => {
     const a = new Player('Anil', true); await until('the hall', () => a.room.view().state === 'open'); const b = new Player('Bina', false, a.room.code); await until('a guest', () => a.room.view().people.length === 2);
     a.begin(); await until('the start', () => b.game?.seen != null); hurry(a, () => a.host.phase === 'bid'); b.leave(); await until('the bot', () => a.host.seen(0).seats[1].bot);

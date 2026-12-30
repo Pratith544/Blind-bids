@@ -54,6 +54,16 @@ This needs the game's own website. A copy opened as a file, or inside another pa
 
 In three to five random lots he asks for money. Everyone may offer any amount once, in secret, or close the card. He takes only the highest offer and tells that person roughly what the lump is worth. The others keep their money and hear: "Next time give me more money, and I will tell you."
 
+## Faces, and selling things on
+
+Whoever buys a lump looks under the cloth alone, and then shows everyone a face: a laugh, tears, or nothing at all. It does not have to be true. The leaderboard at the end tells who bluffed. Each bot has a habit (`tell` in `cast.ts`), so whoever plays often can learn to read them.
+
+Once a match, everyone may put something they own back under the hammer. The others hear who is selling, what they paid and which face they made, and they still have their old clue. The buyer pays the seller. If nobody bids, the seller keeps it.
+
+## The sound of the hall
+
+All sounds are made in the browser: the crowd in `babble.ts`, everything else in `sound.ts`. Mr Gavelwala speaks with the voice that is built into the phone or computer (`voice.ts`), so he sounds different on every device, and he never says a secret out loud.
+
 ## Easy things to change
 
 - Prices, times, how often he asks for money, how often clues are right, how long a cough lasts: `src/rules/numbers.ts`. Run `npm run balance` afterwards.
@@ -74,5 +84,5 @@ Things come in pairs, one good and one bad, with almost the same outline.
 
 Drag to look around, or turn your phone. The phone button at the top switches turning off and on, and an iPhone asks for permission first. When the X-ray goggles fly past, touch them or swipe over them.
 
-On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles, Escape closes the money card.
+On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles, 1 to 3 pick a face after you buy something, Escape closes a card.
 On a slow device the game draws fewer dots and then turns off shadows by itself.

@@ -1,5 +1,5 @@
 import { seatAll, type Me } from '../rules/cast';
-import { HOST, Match, type News, type Seen } from '../rules/match';
+import { FACES, HOST, Match, type Face, type News, type Seen } from '../rules/match';
 import { FOODS, RULES, type Food } from '../rules/numbers';
 import type { Room } from '../net/room';
 
@@ -17,6 +17,8 @@ export interface Game {
   duck(): void;
   grab(): void;
   look(): void;
+  show(face: Face): void;
+  resell(lot: number): void;
   close(): void;
 }
 
@@ -69,6 +71,8 @@ export class Local implements Game {
   duck() { this.match.duck(0); }
   grab() { this.match.grab(0); }
   look() { this.match.look(0); }
+  show(face: Face) { this.match.show(0, face); }
+  resell(lot: number) { this.match.resell(0, lot); }
   close() { clearInterval(this.clock); }
 
   /** Host: a guest wants something. It comes from another computer, so nothing in it can be taken for granted. */
@@ -79,6 +83,8 @@ export class Local implements Game {
     if (m.what === 'duck') this.match.duck(place);
     if (m.what === 'grab') this.match.grab(place);
     if (m.what === 'look') this.match.look(place);
+    if (m.what === 'show' && FACES.includes(m.face as Face)) this.match.show(place, m.face as Face);
+    if (m.what === 'resell' && typeof m.lot === 'number') this.match.resell(place, m.lot);
   }
   /** Host: someone left, or someone came in while the match was on. */
   left(place: number) { this.match.leave(place); this.logs.delete(place); }
@@ -112,5 +118,7 @@ export class Remote implements Game {
   duck() { this.room.act({ what: 'duck' }); }
   grab() { this.room.act({ what: 'grab' }); }
   look() { this.room.act({ what: 'look' }); }
+  show(face: Face) { this.room.act({ what: 'show', face }); if (this.seen) this.seen = { ...this.seen, face }; }
+  resell(lot: number) { this.room.act({ what: 'resell', lot }); if (this.seen) this.seen = { ...this.seen, canSell: false, selling: true }; }
   close() { /* The room stays open for the next match. */ }
 }

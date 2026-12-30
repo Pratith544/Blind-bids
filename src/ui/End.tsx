@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react';
-import type { Seen } from '../rules/match';
+import type { Face, Seen } from '../rules/match';
 import type { RoomView } from '../net/room';
 import type { View } from '../view/view';
 import { Away } from './Hall';
 
 const n = (v: number) => String(v).replace('-', '−');
 const cash = (v: number) => `${v < 0 ? '−' : ''}₹${Math.abs(v)}`;
+
+const FACED: Record<Face, string> = { laugh: 'Laughed about it.', cry: 'Cried about it.', blank: 'Kept a straight face.' };
 
 /** The leaderboard. Nobody knows what anybody bought until you tap them: then their cloths come off. */
 export function End({ seen, view, room, again, leave, carryOn }: { seen: Seen; view: View; room: RoomView | null; again: (() => void) | null; leave: () => void; carryOn: () => void }) {
@@ -27,10 +29,11 @@ export function End({ seen, view, room, again, leave, carryOn }: { seen: Seen; v
           return (
             <li key={r.seat} className={`${on ? 'on' : ''} ${r.seat === seen.me ? 'me' : ''}`}>
               <button aria-expanded={on} onClick={() => pick(r.seat)}>
-                <i style={{ background: s.colour }}>{i + 1}</i><span>{s.name}{r.seat === seen.me ? ' (you)' : ''}<small>{r.bought.length === 0 ? 'Bought nothing' : r.bought.length === 1 ? '1 thing' : `${r.bought.length} things`}</small></span><b>{cash(r.total)} cr</b>
+                <i style={{ background: s.colour }}>{i + 1}</i><span>{s.name}{r.seat === seen.me ? ' (you)' : ''}<small>{r.bought.length === 0 ? (r.sold.length ? 'Sold it all on' : 'Bought nothing') : `${r.bought.length === 1 ? '1 thing' : `${r.bought.length} things`}${r.sold.length ? ', sold 1 on' : ''}`}</small></span><b>{cash(r.total)} cr</b>
               </button>
               {on && <div className="loot">
-                {r.bought.map((b, k) => { const d = b.worth - b.paid; return <div key={b.lot} style={{ animationDelay: `${1.05 + k * 0.9}s` }}><span>{b.thing.name}<small>Paid ₹{b.paid}, worth {b.worth < 0 ? 'minus ' : ''}₹{Math.abs(b.worth)}</small></span><b className={d >= 0 ? 'up' : 'down'}>{d >= 0 ? '+' : ''}{n(d)}</b></div>; })}
+                {r.bought.map((b, k) => { const d = b.worth - b.paid; return <div key={b.lot} style={{ animationDelay: `${1.05 + k * 0.9}s` }}><span>{b.thing.name}<small>Paid ₹{b.paid}, worth {b.worth < 0 ? 'minus ' : ''}₹{Math.abs(b.worth)}. {b.face && FACED[b.face]}</small></span><b className={d >= 0 ? 'up' : 'down'}>{d >= 0 ? '+' : ''}{n(d)}</b></div>; })}
+                {r.sold.map((b) => <div key={b.lot} style={{ animationDelay: `${1.05 + r.bought.length * 0.9}s` }}><span>{b.thing.name}, sold on<small>Paid ₹{b.paid}, got ₹{b.got} from {b.to === seen.me ? 'you' : seen.seats[b.to].name}. {b.face && FACED[b.face]}</small></span><b className={b.got >= b.paid ? 'up' : 'down'}>{b.got >= b.paid ? '+' : ''}{n(b.got - b.paid)}</b></div>)}
                 <div className="plain"><span>Money left{r.bribes > 0 && <small>After ₹{r.bribes} crore in bribes</small>}</span><b>₹{r.purse}</b></div>
               </div>}
             </li>
