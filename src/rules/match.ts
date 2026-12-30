@@ -156,7 +156,7 @@ export class Match {
     if (this.phase !== 'goggles' || this.taken) return false;
     const at = RULES.time.goggles - this.left;
     if (at < RULES.grab.from || at > RULES.grab.to) return false;
-    this.taken = true; this.seats[seat].goggles++;
+    this.taken = true; this.seats[seat].goggles++; this.left = Math.min(this.left, 1.6);
     this.tell({ what: 'caught', seat });
     return true;
   }
@@ -219,7 +219,7 @@ export class Match {
       if (this.lot >= RULES.lots) return this.go('end', 0);
       if ((RULES.trips as readonly number[]).includes(this.lot)) {
         this.taken = false;
-        this.grabs = this.chance.shuffle([...this.seats.keys()].filter((i) => this.seats[i].bot)).slice(0, 3).map((seat) => ({ seat, at: this.chance.between(2.3, 5.4) })).sort((a, b) => a.at - b.at);
+        this.grabs = this.chance.shuffle([...this.seats.keys()].filter((i) => this.seats[i].bot)).slice(0, 3).map((seat) => ({ seat, at: this.chance.between(RULES.botsGrab[0], RULES.botsGrab[1]) })).sort((a, b) => a.at - b.at);
         return this.go('goggles', RULES.time.goggles);
       }
     }

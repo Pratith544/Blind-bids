@@ -192,7 +192,7 @@ function goggles() {
   const b = ring(0.139, 0.012, '#d62f27', 0, 0.16, -0.004); b.rotation.x = Math.PI / 2; g.add(b);
   return melt(g);
 }
-export const flyingGoggles = () => { const g = goggles(); for (const c of g.children) c.position.set(0, -0.15, -0.06); const w = new THREE.Group(); w.add(g); return w; };
+export const flyingGoggles = () => { const g = goggles(), w = new THREE.Group(); g.position.set(0, -0.15, -0.06); w.add(g); return w; };
 
 export class Person {
   readonly group = new THREE.Group();

@@ -125,7 +125,11 @@ export class View {
   /** Where something is on the screen, in pixels, or null if it is behind you. */
   private where(p: THREE.Vector3) { const q = p.clone().project(this.cam); return q.z > 1 ? null : { x: ((q.x + 1) / 2) * this.size.w, y: ((1 - q.y) / 2) * this.size.h }; }
   markAt(seat: number) { return this.where(this.headOf(seat).add(V(0, 0.42, 0))); }
+  /** From the middle of the picture to its side, in radians. */
+  halfWidth() { return Math.atan(Math.tan((this.cam.fov * Math.PI) / 360) * this.cam.aspect); }
   gogglesAt() { return this.goggles.visible ? this.where(this.goggles.position) : null; }
+  /** How far round the goggles are from where you look, in radians. Below 0 is left. Null if there are none in the air. */
+  gogglesSide() { if (!this.goggles.visible || this.gogglesT < 0) return null; const p = this.goggles.position, a = Math.atan2(p.x, EYE.z - p.z) - this.yaw; return Math.atan2(Math.sin(a), Math.cos(a)); }
   /** The side that food for you comes from: how far round from where you look, in radians. */
   incoming() { const f = this.throws.find((x) => x.mine); if (!f) return null; const d = f.from.clone().sub(EYE); return Math.atan2(Math.sin(Math.atan2(d.x, -d.z) - this.yaw), Math.cos(Math.atan2(d.x, -d.z) - this.yaw)); }
 
@@ -261,7 +265,8 @@ export class View {
     for (const d of [...this.drops]) { d.t += dt; d.v.y -= 9 * dt; d.m.position.addScaledVector(d.v, dt); if (d.t > 0.9 || d.m.position.y < 0) { this.scene.remove(d.m); this.drops.splice(this.drops.indexOf(d), 1); } }
     if (this.gogglesT >= 0) {
       this.gogglesT += dt; const k = (this.gogglesT - RULES.grab.from) / (RULES.grab.to - RULES.grab.from); this.goggles.visible = k > 0 && k < 1.05;
-      const side = s.lot % 2 ? 1 : -1, a = side * (-2 + 4 * k); this.goggles.position.set(Math.sin(a) * 2.5, 1.35 + Math.sin(k * Math.PI) * 0.75, EYE.z - Math.cos(a) * 2.5); this.goggles.rotation.set(t * 5, t * 7, 0); this.goggles.scale.setScalar(1.7); if (k >= 1.05) this.gogglesT = -1;
+      // Quick at the sides and slow in front of you, where they float for about three seconds.
+      const side = s.lot % 2 ? 1 : -1, x = 2 * k - 1, a = side * (0.4 * x + 1.2 * x ** 3); this.goggles.position.set(Math.sin(a) * 2.5, 1.5 + Math.sin(t * 2.6) * 0.12, EYE.z - Math.cos(a) * 2.5); this.goggles.rotation.set(Math.sin(t * 3) * 0.5, Math.sin(t * 2) * 0.9, Math.sin(t * 2.3) * 0.3); this.goggles.scale.setScalar(2.4); if (k >= 1.05) this.gogglesT = -1;
     }
     if (this.lump.visible && this.cover && !this.shows.length) { const itch = Math.max(0, Math.sin(t * 0.9) - 0.93) * 14; this.cover.rotation.z = Math.sin(t * 31) * 0.02 * itch; this.cover.scale.y = 1 + Math.abs(Math.sin(t * 17)) * 0.03 * itch; }
 

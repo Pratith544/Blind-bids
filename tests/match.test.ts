@@ -113,4 +113,11 @@ describe('goggles', () => {
     expect(m.seen(1).thing).not.toBeNull(); expect(m.seen(0).thing).toBeNull(); expect(m.seen(0).seats[1].looking).toBe(true);
     for (let i = 0; i < 100; i++) m.step(DT); expect(m.seen(1).thing).toBeNull();
   });
+  it('leave a person time to reach for them before any bot does', () => {
+    for (let seed = 1; seed < 60; seed++) {
+      const m = new Match(seed, table()); until(m, (x) => x.phase === 'goggles');
+      for (let t = 0; t < 4.3; t += DT) m.step(DT);
+      expect(m.seen(0).flying).toBe(true); expect(m.grab(0)).toBe(true); expect(m.seen(0).goggles).toBe(1);
+    }
+  });
 });

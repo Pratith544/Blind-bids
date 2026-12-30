@@ -72,5 +72,7 @@ Things come in pairs, one good and one bad, with almost the same outline.
 
 ## Controls
 
-Drag to look around. On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles, Escape closes the money card.
+Drag to look around, or turn your phone. The phone button at the top switches turning off and on, and an iPhone asks for permission first. When the X-ray goggles fly past, touch them or swipe over them.
+
+On a keyboard: arrows or A and D look, Space bids, 1 to 4 throw, C ducks, G grabs or uses the goggles, Escape closes the money card.
 On a slow device the game draws fewer dots and then turns off shadows by itself.

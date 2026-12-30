@@ -5,7 +5,8 @@ import { forgetHall, lastHall, ownId, rememberHall } from '../net/last';
 import { Room, type Before } from '../net/room';
 import { Local, Remote, type Game } from '../play/game';
 import { load, save } from '../play/me';
-import { wake } from '../play/sound';
+import { wake as wakeSound } from '../play/sound';
+import { askTilt, isPhone, tiltWanted } from '../play/tilt';
 import { portraits } from '../view/portraits';
 import { canGoOnline, forgetInvite, Friends, Hall, invitation } from './Hall';
 import { Play } from './Play';
@@ -16,6 +17,8 @@ export function App() {
 
   const show = (is: Game | null) => { if (playing.current !== is) playing.current?.close(); playing.current = is; setGame(is && { key: ++count.current, is }); };
   const mine = (): Me => cleanMe(me);
+  /** Sound, and on an iPhone the question about turning it, may only start with a tap. */
+  const wake = () => { wakeSound(); if (isPhone() && tiltWanted()) void askTilt(); };
   const alone = () => { wake(); save(me); forgetInvite(); show(new Local([{ id: ownId(), me: mine() }])); };
 
   // ---- halls ----
@@ -80,7 +83,7 @@ export function App() {
         {code ? <button type="button" className="plainbtn" onClick={() => { forgetInvite(); draw((n) => n + 1); }}>Not now</button>
           : <Friends enter={enter} last={last && <button type="button" className="plainbtn" onClick={() => enter(last.code, last.hosting)}>Go back to hall {last.code}</button>} />}
         <ul className="how">
-          <li><b>Look around</b> by dragging. Keep an eye on who is winding up.</li>
+          <li><b>Look around</b> by dragging, or by turning your phone. Keep an eye on who is winding up.</li>
           <li><b>Bid</b> with the red paddle. Your score is what your things are worth plus the money you have left.</li>
           <li><b>Throw food</b> at whoever is leading. A hit makes them drop their bid.</li>
           <li><b>Slip money</b> to Mr Gavelwala when he asks. Only the highest offer hears what the lump is worth.</li>

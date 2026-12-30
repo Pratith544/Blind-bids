@@ -16,13 +16,15 @@ export const RULES = {
    */
   asks: { least: 3, most: 5 },
   bribe: 5,
-  time: { intro: 3.2, roll: 3.6, clue: 5, ask: 14, sold: 3.4, goggles: 5.4 },
+  time: { intro: 3.2, roll: 3.6, clue: 5, ask: 14, sold: 3.4, goggles: 8 },
   /** Going once, going twice, sold. `slow` is one count, and after `patience` seconds of bidding it becomes `quick`. */
   hammer: { slow: 2, quick: 1.1, patience: 24, nobody: 7 },
   /** Lots after which the porter trips and a pair of goggles flies across the hall. */
   trips: [2, 5],
   /** When the goggles can be grabbed, from the moment that part starts. */
-  grab: { from: 0.9, to: 4.6 },
+  grab: { from: 0.9, to: 7.2 },
+  /** Bots reach for them somewhere in this time. They are in front of everyone from about 2.5 to 5.6, so a person who is awake comes first. */
+  botsGrab: [4.4, 9],
   /** How long goggles work. */
   look: 3,
   duck: { lasts: 1, rest: 4 },

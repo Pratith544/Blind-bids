@@ -5,19 +5,24 @@ import { View } from '../view/view';
 import type { Game } from '../play/game';
 import type { RoomView } from '../net/room';
 import { quiet, setQuiet, sound } from '../play/sound';
+import { askTilt, isPhone, mustAsk, Tilt, tiltAnswer, tiltWanted, wantTilt } from '../play/tilt';
 import { Away } from './Hall';
 import { Bribe } from './Bribe';
 import { End } from './End';
-import { Arrow, Cross, FoodIcon, Goggles, Mess, Speaker } from './icons';
+import { Arrow, Cross, FoodIcon, Goggles, Mess, Speaker, Turn } from './icons';
 
 /** For trying things out: open the game with ?check at the end, and `game` is there in the console. */
 const CHECK = import.meta.env.DEV || new URLSearchParams(location.search).has('check');
+/** How close to the goggles a finger has to come, in pixels. The ring around them is a little smaller. */
+const REACH = 110;
+/** The hall turns further than the phone, so that you can see your neighbours without leaving your chair. */
+const TILT = { right: 1.5, up: 1 };
 const NAMES: Record<Food, string> = { tomato: 'Tomato', egg: 'Egg', pepper: 'Pepper', cake: 'Cake' };
-type Hud = { seen: Seen; aim: number | null; away: boolean; incoming: number | null; mark: { x: number; y: number } | null; flying: { x: number; y: number } | null; messes: { key: number; kind: Food; left: number }[]; notes: { key: number; text: string; mine?: boolean }[] };
+type Hud = { seen: Seen; aim: number | null; away: boolean; incoming: number | null; mark: { x: number; y: number } | null; flying: number | null; tilt: boolean; messes: { key: number; kind: Food; left: number }[]; notes: { key: number; text: string; mine?: boolean }[] };
 
 export function Play({ game, room, again, leave, carryOn }: { game: Game; room: RoomView | null; again: (() => void) | null; leave: () => void; carryOn: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null), [hud, setHud] = useState<Hud | null>(null), [broken, setBroken] = useState(false), [mute, setMute] = useState(quiet), [sure, setSure] = useState(false), [shut, setShut] = useState(0);
-  const run = useRef<View | null>(null);
+  const run = useRef<View | null>(null), ring = useRef<HTMLDivElement>(null), toggle = useRef(() => {});
 
   useEffect(() => {
     let close = () => {};
@@ -36,11 +41,30 @@ export function Play({ game, room, again, leave, carryOn }: { game: Game; room: 
     const say = (text: string, mine = false) => { notes.push({ key: ++n, text, mine, until: clock + 3.6 }); if (notes.length > 2) notes.shift(); };
     run.current = view;
     if (CHECK) (window as unknown as { game: unknown }).game = { game, view };
+
+    // Looking around by turning the phone.
+    let owed = { right: 0, up: 0 };
+    const tilt = new Tilt((right, up) => { owed.right += right * TILT.right; owed.up += up * TILT.up; });
+    if (isPhone() && tiltWanted()) { tilt.start(); if (mustAsk()) void tiltAnswer().then((yes) => { if (alive && yes) tilt.start(); }); }
+    toggle.current = () => {
+      if (tilt.heard) { tilt.stop(); wantTilt(false); say('Turning your phone no longer moves the view.', true); return; }
+      wantTilt(true);
+      void askTilt().then((yes) => {
+        if (!alive) return;
+        if (!yes) { say('Your phone did not allow it. Close this page, open it again and tap Allow.', true); return; }
+        tilt.start(); say('Turn your phone to look around.', true);
+      });
+    };
+    // Nobody touches the screen while looking around like this, so ask the phone not to go dark.
+    let lamp: { release(): Promise<void> } | undefined;
+    const stayAwake = () => { if (!document.hidden) navigator.wakeLock?.request('screen').then((l) => { if (alive) lamp = l; else void l.release(); }, () => {}); };
+    stayAwake(); document.addEventListener('visibilitychange', stayAwake);
+
     const name = (seat: number) => (seat === my ? 'you' : seat === HOST ? 'Mr Gavelwala' : seen.seats[seat].name);
 
     const hear = (news: News) => {
       view.hear(news, seen);
-      if (news.what === 'phase') { if (news.phase === 'roll') setTimeout(sound.thud, 780); if (news.phase === 'end') sound.fanfare(); if (news.phase === 'goggles') { sound.goggles(); say('X-ray goggles in the air! Look for them and tap them.', true); } }
+      if (news.what === 'phase') { if (news.phase === 'roll') setTimeout(sound.thud, 780); if (news.phase === 'end') sound.fanfare(); if (news.phase === 'goggles') { sound.goggles(); say('X-ray goggles in the air! Tap them before the others do.', true); } }
       if (news.what === 'bid') sound.bid(news.seat === my);
       if (news.what === 'count') sound.knock(false);
       if (news.what === 'sold') { sound.knock(true); if (news.seat === my) say(`Sold to you for ₹${news.price} crore. No refunds.`, true); }
@@ -61,19 +85,21 @@ export function Play({ game, room, again, leave, carryOn }: { game: Game; room: 
     };
 
     // Looking around: drag with a finger or the mouse. While you have egg in your eyes, everything goes the wrong way.
-    let grab: { id: number; x: number; y: number; far: number } | null = null;
-    const down = (e: PointerEvent) => { if (grab) return; grab = { id: e.pointerId, x: e.clientX, y: e.clientY, far: 0 }; try { el.setPointerCapture(e.pointerId); } catch { /* Not every browser has it. */ } };
+    let grab: { id: number; x: number; y: number } | null = null;
+    /** Touching the goggles is enough, also while dragging. Nobody has to lift their finger in time. */
+    const reach = (e: PointerEvent, far: number) => { const g = seen.flying ? view.gogglesAt() : null; if (!g) return; const r = el.getBoundingClientRect(); if (Math.hypot(g.x - (e.clientX - r.left), g.y - (e.clientY - r.top)) < far) game.grab(); };
+    const down = (e: PointerEvent) => { reach(e, REACH); if (grab) return; grab = { id: e.pointerId, x: e.clientX, y: e.clientY }; try { el.setPointerCapture(e.pointerId); } catch { /* Not every browser has it. */ } };
     const move = (e: PointerEvent) => {
-      if (!grab || e.pointerId !== grab.id) return; const dx = e.clientX - grab.x, dy = e.clientY - grab.y, way = seen.dizzy > 0 ? -1 : 1, per = 1.9 / Math.min(900, Math.max(360, el.clientWidth)); grab.x = e.clientX; grab.y = e.clientY; grab.far += Math.hypot(dx, dy);
-      turn -= dx * per * way; lift = Math.max(-0.55, Math.min(0.5, lift + dy * per * way * 0.8)); for (const m of messes) m.left -= Math.hypot(dx, dy) / 1500;
+      if (!grab || e.pointerId !== grab.id) return; const dx = e.clientX - grab.x, dy = e.clientY - grab.y, way = seen.dizzy > 0 ? -1 : 1, per = 1.9 / Math.min(900, Math.max(360, el.clientWidth)); grab.x = e.clientX; grab.y = e.clientY;
+      turn -= dx * per * way; lift = Math.max(-0.55, Math.min(0.5, lift + dy * per * way * 0.8)); for (const m of messes) m.left -= Math.hypot(dx, dy) / 1500; reach(e, REACH * 0.7);
     };
-    const up = (e: PointerEvent) => { if (!grab || e.pointerId !== grab.id) return; const tap = grab.far < 14; grab = null; if (tap && e.type === 'pointerup') { const g = view.gogglesAt(), r = el.getBoundingClientRect(); if (g && Math.hypot(g.x - (e.clientX - r.left), g.y - (e.clientY - r.top)) < 85) game.grab(); } };
+    const up = (e: PointerEvent) => { if (!grab || e.pointerId !== grab.id) return; grab = null; };
     el.addEventListener('pointerdown', down); el.addEventListener('pointermove', move); el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
     const key = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.ctrlKey || e.metaKey || e.altKey) return; const k = e.key.toLowerCase();
       if (['arrowleft', 'arrowright', 'arrowup', 'arrowdown', 'a', 'd', 'w', 's'].includes(k)) { keys.add(k); e.preventDefault(); }
       if (e.repeat || seen.phase === 'end') return;
-      if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); game.bid(seen.next); } if (k === 'c') game.duck(); if (k === 'g') { const g = view.gogglesAt(); if (g) { if (Math.abs(g.x / el.clientWidth - 0.5) < 0.4) game.grab(); } else game.look(); }
+      if (k === ' ' && !(e.target instanceof HTMLButtonElement)) { e.preventDefault(); game.bid(seen.next); } if (k === 'c') game.duck(); if (k === 'g') { const g = seen.flying ? view.gogglesAt() : null; if (g) { if (Math.abs(g.x / el.clientWidth - 0.5) < 0.5) game.grab(); } else game.look(); }
       const f = FOODS[Number(k) - 1]; if (f) game.toss(f, view.aim());
     };
     const free = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase()), blur = () => keys.clear();
@@ -84,15 +110,19 @@ export function Play({ game, room, again, leave, carryOn }: { game: Game; room: 
       const dt = Math.min(0.1, (now - last) / 1000); last = now; clock += dt;
       game.pump(); seen = game.seen!; view.see(seen); const news = game.take(), fresh = news.length > 0; for (const x of news) hear(x);
       const way = seen.dizzy > 0 ? -1 : 1, on = (a: string, b: string) => (keys.has(a) || keys.has(b) ? 1 : 0); turn += (on('arrowright', 'd') - on('arrowleft', 'a')) * dt * 2.1 * way; lift = Math.max(-0.55, Math.min(0.5, lift + (on('arrowup', 'w') - on('arrowdown', 's')) * dt * way));
+      // A little behind the phone, which takes the shaking of a hand out of it.
+      const part = Math.min(1, dt * 22); turn += owed.right * part * way; lift = Math.max(-0.55, Math.min(0.5, lift + owed.up * part * way)); owed = { right: owed.right * (1 - part), up: owed.up * (1 - part) };
       if (pull > 0) { pull -= dt; turn -= Math.atan2(Math.sin(turn), Math.cos(turn)) * Math.min(1, dt * 9); lift += (-0.1 - lift) * Math.min(1, dt * 9); }
       if (seen.phase === 'end') { turn *= 1 - Math.min(1, dt * 4); if (Math.abs(turn) > Math.PI) turn -= Math.sign(turn) * Math.PI * 2; lift += (-0.09 - lift) * Math.min(1, dt * 4); }
       view.yaw = turn; view.pitch = lift - 0.03; view.resize(); view.frame(dt);
+      // The ring follows the goggles in every picture, because the buttons are drawn less often.
+      const at = seen.flying ? view.gogglesAt() : null, o = ring.current; if (o) { o.style.visibility = at ? 'visible' : 'hidden'; if (at) o.style.translate = `${at.x}px ${at.y}px`; }
       for (const m of [...messes]) { m.left -= dt / 7; if (m.left <= 0) messes.splice(messes.indexOf(m), 1); }
       while (notes.length && notes[0].until < clock) notes.shift();
-      if (fresh || clock - shown > 0.07) { shown = clock; const aim = view.aim(), off = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))); setHud({ seen, aim, away: off > 0.42 || lift < -0.32, incoming: view.incoming(), mark: aim === null ? null : view.markAt(aim), flying: seen.flying ? view.gogglesAt() : null, messes: messes.map((m) => ({ ...m })), notes: notes.map((x) => ({ ...x })) }); }
+      if (fresh || clock - shown > 0.07) { shown = clock; const aim = view.aim(), off = Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))); setHud({ seen, aim, away: off > 0.42 || lift < -0.32, incoming: view.incoming(), mark: aim === null ? null : view.markAt(aim), flying: seen.flying ? view.gogglesSide() : null, tilt: tilt.heard, messes: messes.map((m) => ({ ...m })), notes: notes.map((x) => ({ ...x })) }); }
     };
     requestAnimationFrame(frame);
-    return () => { alive = false; run.current = null; view.dispose(); el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); removeEventListener('keydown', key); removeEventListener('keyup', free); removeEventListener('blur', blur); };
+    return () => { alive = false; run.current = null; tilt.stop(); void lamp?.release(); document.removeEventListener('visibilitychange', stayAwake); view.dispose(); el.removeEventListener('pointerdown', down); el.removeEventListener('pointermove', move); el.removeEventListener('pointerup', up); el.removeEventListener('pointercancel', up); removeEventListener('keydown', key); removeEventListener('keyup', free); removeEventListener('blur', blur); };
     }
   }, [game]);
 
@@ -118,16 +148,17 @@ export function Play({ game, room, again, leave, carryOn }: { game: Game; room: 
             </div>
             <div className="right">
               <div className="slip purse"><small>Your purse</small><b className="fat">₹{s.seats[s.me].purse} cr</b></div>
-              <div className="tools"><button aria-label={mute ? 'Turn sound on' : 'Turn sound off'} onClick={() => { setQuiet(!mute); setMute(!mute); }}><Speaker off={mute} /></button><button aria-label="Leave the auction" onClick={() => setSure(true)}><Cross /></button></div>
+              <div className="tools">{isPhone() && (hud.tilt || mustAsk()) || (isPhone() && !tiltWanted()) ? <button aria-label={hud.tilt ? 'Stop looking around by turning the phone' : 'Look around by turning the phone'} onClick={() => toggle.current()}><Turn off={!hud.tilt} /></button> : null}<button aria-label={mute ? 'Turn sound on' : 'Turn sound off'} onClick={() => { setQuiet(!mute); setMute(!mute); }}><Speaker off={mute} /></button><button aria-label="Leave the auction" onClick={() => setSure(true)}><Cross /></button></div>
             </div>
           </header>
 
           {hud.mark && s.canThrow && <div className="target" style={{ left: hud.mark.x, top: hud.mark.y }}>{hud.aim === HOST ? 'Mr Gavelwala' : s.seats[hud.aim!].name}{hud.aim === s.leader && s.phase === 'bid' ? ' leads' : ''}</div>}
           {hud.incoming !== null && <div className={`incoming ${hud.incoming < -0.5 ? 'l' : hud.incoming > 0.5 ? 'r' : ''}`}>{hud.incoming < -0.5 && <Arrow left />}Duck!{hud.incoming > 0.5 && <Arrow />}</div>}
-          {hud.flying && <div className="ring" style={{ left: hud.flying.x, top: hud.flying.y }} aria-hidden="true" />}
+          {s.flying && <div className="ring" ref={ring} style={{ visibility: 'hidden' }} aria-hidden="true" />}
+          {hud.flying !== null && hud.incoming === null && Math.abs(hud.flying) > view.halfWidth() && <div className={`incoming ${hud.flying < 0 ? 'l' : 'r'}`}>{hud.flying < 0 && <Arrow left />}Goggles!{hud.flying > 0 && <Arrow />}</div>}
           {s.dizzy > 0 && <div className="state">Dizzy! Left is right.</div>}
 
-          {s.phase === 'intro' && <div className="hint">Drag to look around. The first lump is on its way.</div>}
+          {s.phase === 'intro' && <div className="hint">{hud.tilt ? 'Turn your phone or drag to look around.' : 'Drag to look around.'} The first lump is on its way.</div>}
           {asking && <Bribe key={s.lot} s={s} offer={(n) => { game.offer(n); sound.coin(); }} close={() => { setShut(s.lot); if (s.offer === null) game.offer(0); canvas.current?.focus(); }} />}
 
           <footer className={asking ? 'asking' : ''}>
